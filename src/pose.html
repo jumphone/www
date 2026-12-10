@@ -1,0 +1,2368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>POSE STUDIO · 3D 摆拍台 / Pose Stage</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:rgba(17,20,27,.88); --line:rgba(255,255,255,.09);
+    --txt:#e9edf5; --mut:#8d96a8; --acc:#5eead4;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+    font:13px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  canvas#gl.grabbing{cursor:grabbing}
+  canvas#labels{position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:2}
+  #labelToggle.on{background:rgba(94,234,212,.18);border-color:rgba(94,234,212,.55);color:#c8fff6;font-weight:600}
+  .langsw{display:flex;gap:2px;padding:2px;border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09)}
+  .langsw button{padding:4px 9px;font-size:11px;border:0;background:transparent;border-radius:7px;color:#8d96a8}
+  .langsw button.on{background:rgba(94,234,212,.17);color:#c8fff6;font-weight:700}
+  html.lang-bi .topbar{gap:7px}
+  html.lang-bi .topbar button{font-size:11.5px;padding:6px 9px}
+  html.lang-bi .right .row{grid-template-columns:88px 1fr 44px;font-size:11px}
+  html.lang-bi .right .row.wide{grid-template-columns:88px 1fr}
+  html.lang-bi .right .row output{font-size:10.5px}
+  html.lang-bi .camera .row{grid-template-columns:70px 1fr 40px;font-size:11px}
+  html.lang-bi .joints button{font-size:9.8px;padding:5px 2px;letter-spacing:0}
+  html.lang-bi .hint{white-space:normal;max-width:min(920px,92vw);line-height:1.6;font-size:10.5px;text-align:center}
+  html.lang-bi .brand small{font-size:10px}
+  /* 机位预设：3 + 2 两行，双语也放得下 */
+  #camPresets{grid-template-columns:repeat(6,1fr);margin-top:11px;gap:6px}
+  #camPresets button{grid-column:span 2;font-size:10.5px;padding:7px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #camPresets button:nth-child(4),
+  #camPresets button:nth-child(5){grid-column:span 3}
+  /* 底部操作按钮吸底，窗口矮时也够得着 */
+  .right .btnrow.sticky{position:sticky;bottom:-14px;margin-bottom:-14px;padding:10px 0 14px;
+    background:linear-gradient(180deg,rgba(17,20,27,0),rgba(17,20,27,.97) 34%)}
+  @media (max-height: 880px){
+    .right{padding:11px}
+    .right .sec{margin-top:10px}
+    .right .row{margin-bottom:6px}
+    .right .joints button{padding:4px 2px}
+    .right .btnrow{margin-top:8px}
+  }
+
+  .panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+  .topbar{position:fixed;top:12px;left:12px;right:12px;height:54px;display:flex;align-items:center;gap:10px;
+    padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    backdrop-filter:blur(16px);box-shadow:0 20px 50px rgba(0,0,0,.5);z-index:30}
+  .brand{display:flex;align-items:baseline;gap:8px;font-weight:700;letter-spacing:.16em;font-size:12px;white-space:nowrap}
+  .brand i{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc);display:inline-block}
+  .brand small{font-weight:400;letter-spacing:.04em;color:var(--mut);font-size:11px}
+  .spacer{flex:1}
+
+  button{font:inherit;color:#dfe6f2;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);
+    border-radius:9px;padding:7px 11px;cursor:pointer;transition:.15s;white-space:nowrap}
+  button:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.22)}
+  button:active{transform:translateY(1px)}
+  button.primary{background:linear-gradient(180deg,#6ef2dc,#2dd4bf);color:#062622;border:0;font-weight:600}
+  button.primary:hover{filter:brightness(1.06)}
+  button.ghost{background:transparent}
+  button.danger:hover{background:rgba(255,90,90,.18);border-color:rgba(255,90,90,.45);color:#ffb3b3}
+  #record.recording{background:rgba(255,90,90,.2);border-color:rgba(255,90,90,.65);color:#ffd0d0;font-weight:600;
+    animation:recordPulse 1.4s ease-in-out infinite}
+  #record.recording:hover{background:rgba(255,90,90,.3)}
+  #record:disabled{opacity:.65;cursor:wait}
+  @keyframes recordPulse{50%{box-shadow:0 0 0 4px rgba(255,90,90,.1)}}
+  @media (prefers-reduced-motion:reduce){#record.recording{animation:none}}
+  .icon{padding:7px 9px}
+
+  .menu{position:relative}
+  .menu-list{position:absolute;top:calc(100% + 9px);left:0;min-width:172px;padding:6px;display:none;
+    background:#161a23;border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 50px rgba(0,0,0,.6);z-index:40}
+  .menu.open .menu-list{display:block}
+  .menu-list button{display:block;width:100%;text-align:left;background:transparent;border:0;padding:8px 10px;border-radius:8px;font-size:12.5px}
+  .menu-list button:hover{background:rgba(255,255,255,.09)}
+  .menu-list .sep{height:1px;background:var(--line);margin:5px 4px}
+
+  aside.panel{padding:13px;overflow:auto;z-index:20}
+  .left{top:78px;left:12px;bottom:238px;width:238px}
+  .right{top:78px;right:12px;bottom:12px;width:302px}
+  .camera{left:12px;bottom:12px;width:238px;padding:12px 13px}
+
+  .ptitle{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;letter-spacing:.16em;
+    color:var(--mut);font-weight:600;text-transform:uppercase;margin:0 0 10px}
+  .ptitle span{letter-spacing:0;color:#6f788a;text-transform:none;font-weight:400}
+
+  .list{display:flex;flex-direction:column;gap:5px}
+  .rowItem{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;
+    border:1px solid transparent;font-size:12.5px;transition:.12s}
+  .rowItem:hover{background:rgba(255,255,255,.06)}
+  .rowItem.sel{background:rgba(94,234,212,.11);border-color:rgba(94,234,212,.35)}
+  .rowItem .dot{width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.4) inset}
+  .rowItem .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rowItem .x{opacity:.4;font-size:15px;line-height:1;padding:0 2px;border:0;background:none;color:inherit}
+  .rowItem .x:hover{opacity:1;color:#ff9b9b;background:none}
+  .empty{color:#5f6675;font-size:12px;padding:8px 2px;line-height:1.7}
+
+  .sec{margin-top:12px}
+  .sec > h4{margin:0 0 8px;font-size:10.5px;letter-spacing:.14em;color:var(--mut);font-weight:600;text-transform:uppercase}
+  .row{display:grid;grid-template-columns:52px 1fr 48px;gap:9px;align-items:center;margin-bottom:7px;font-size:12px;color:#bcc4d3}
+  .row output{font-variant-numeric:tabular-nums;color:#fff;text-align:right;font-size:11px}
+  .row.wide{grid-template-columns:52px 1fr}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:4px;
+    background:rgba(255,255,255,.15);outline:none;margin:0}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:var(--acc);box-shadow:0 0 0 3px rgba(94,234,212,.16);cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:var(--acc);cursor:pointer}
+  input[type=text]{width:100%;font:inherit;font-size:12.5px;color:#fff;background:rgba(255,255,255,.06);
+    border:1px solid var(--line);border-radius:8px;padding:7px 9px;outline:none}
+  input[type=text]:focus{border-color:rgba(94,234,212,.5)}
+  input[type=color]{width:30px;height:26px;padding:0;border:1px solid var(--line);border-radius:7px;background:none;cursor:pointer}
+  input[type=color]::-webkit-color-swatch-wrapper{padding:2px}
+  input[type=color]::-webkit-color-swatch{border:none;border-radius:5px}
+
+  .joints{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:9px}
+  .joints button{padding:5px 3px;font-size:11px;border-radius:7px;background:rgba(255,255,255,.05)}
+  .joints button.on{background:rgba(94,234,212,.18);border-color:rgba(94,234,212,.55);color:#c8fff6;font-weight:600}
+  .btnrow{display:flex;gap:7px;margin-top:10px}
+  .btnrow button{flex:1;font-size:12px;padding:8px 6px}
+
+  .hint{position:fixed;left:50%;transform:translateX(-50%);bottom:82px;z-index:25;pointer-events:none;
+    font-size:11.5px;color:#98a1b3;background:rgba(15,18,24,.8);border:1px solid var(--line);
+    padding:7px 15px;border-radius:20px;backdrop-filter:blur(10px);white-space:nowrap}
+  .hint b{color:#d7e0ee;font-weight:600}
+
+  .timeline{position:fixed;left:262px;right:326px;bottom:12px;height:58px;display:flex;align-items:center;gap:9px;
+    padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;z-index:26;
+    backdrop-filter:blur(16px);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+  .timeline.none{opacity:.72}
+  .timeline .grow{flex:1;min-width:70px}
+  .timeline .tl-play{width:34px;height:34px;border-radius:50%;padding:0;display:flex;align-items:center;
+    justify-content:center;font-size:13px;line-height:1;flex:none}
+  .timeline .tl-time{font-variant-numeric:tabular-nums;font-size:11.5px;color:#9aa4b6;min-width:84px;text-align:center;flex:none}
+  .timeline .tl-time b{color:#fff;font-weight:600}
+  .timeline select{background:#161a23;color:#dfe6f2;border:1px solid var(--line);border-radius:8px;
+    padding:6px 4px;font:inherit;font-size:11.5px;outline:none;cursor:pointer;flex:none}
+  .timeline button{font-size:11.5px;padding:7px 10px;flex:none}
+  #tlPlay.on{background:rgba(94,234,212,.18);border-color:rgba(94,234,212,.55);color:#c8fff6}
+
+  #toast{position:fixed;left:50%;top:80px;transform:translate(-50%,-14px);z-index:60;opacity:0;
+    background:#1b2230;border:1px solid rgba(94,234,212,.3);color:#d8fff9;padding:9px 18px;border-radius:11px;
+    font-size:12.5px;transition:.22s;pointer-events:none}
+  #toast.on{opacity:1;transform:translate(-50%,0)}
+  #err{position:fixed;inset:auto 12px 12px 12px;z-index:99;display:none;background:rgba(60,12,12,.94);
+    border:1px solid #ff6b6b;border-radius:12px;padding:12px 14px;font:12px/1.5 ui-monospace,monospace;color:#ffc9c9;white-space:pre-wrap}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="labels"></canvas>
+
+<header class="topbar">
+  <div class="brand"><i></i>POSE STUDIO<small data-i18n="subtitle">3D 摆拍台</small></div>
+  <div class="spacer"></div>
+  <button id="addChar" class="primary" data-i18n="addChar">＋ 角色</button>
+  <div class="menu" id="propMenu">
+    <button data-i18n="addProp">＋ 场景物件 ▾</button>
+    <div class="menu-list" id="propList"></div>
+  </div>
+  <div class="menu" id="poseMenu">
+    <button data-i18n="poses">姿势预设 ▾</button>
+    <div class="menu-list" id="poseList"></div>
+  </div>
+  <div class="spacer"></div>
+  <div class="langsw" id="langSw">
+    <button data-lang="zh">中</button><button data-lang="bi">中英</button><button data-lang="en">EN</button>
+  </div>
+  <button id="undo" class="icon" data-i18n-title="undoTitle">↶</button>
+  <button id="labelToggle" class="on" data-i18n-title="labelTitle">A B C</button>
+  <button id="shot" data-i18n="shot">出图 PNG</button>
+  <button id="record" data-i18n="record" data-i18n-title="recordTitle">● 录像 MP4</button>
+  <button id="save" data-i18n="save">保存</button>
+  <button id="load" data-i18n="open">打开</button>
+  <button id="reset" class="ghost" data-i18n="reset">重置</button>
+  <input type="file" id="file" accept=".json" hidden>
+</header>
+
+<aside class="panel left">
+  <div class="ptitle"><b data-i18n="scene">场景</b> <span id="sceneCount"></span></div>
+  <div class="list" id="sceneList"></div>
+</aside>
+
+<aside class="panel right" id="inspector"></aside>
+
+<div class="panel camera">
+  <div class="ptitle"><b data-i18n="camera">镜头</b> <span id="camInfo">40mm</span></div>
+  <div class="row"><label data-i18n="focal">焦距</label><input id="focal" type="range" min="18" max="85" step="1" value="40"><output id="focalOut">40</output></div>
+  <div class="row"><label data-i18n="dist">距离</label><input id="dist" type="range" min="10" max="240" step="1" value="43"><output id="distOut">4.3m</output></div>
+  <div class="row"><label data-i18n="camH">机位高</label><input id="pitch" type="range" min="-40" max="82" step="1" value="10"><output id="pitchOut">10°</output></div>
+  <div class="joints" id="camPresets">
+    <button data-cam="front" data-i18n="camFront">正面</button>
+    <button data-cam="three">45°</button>
+    <button data-cam="side" data-i18n="camSide">侧面</button>
+    <button data-cam="top" data-i18n="camTop">俯视</button>
+    <button data-cam="low" data-i18n="camLow">仰视</button>
+  </div>
+</div>
+
+<div class="hint" id="hint" data-i18n-html="hint">拖动空白处旋转 · 滚轮缩放 · 右键平移 · <b>点关节</b>后拖动摆姿 · 双击关节复位</div>
+
+<div class="timeline" id="timeline">
+  <button id="tlPlay" class="tl-play" title="播放 / 暂停 (Space)">▶</button>
+  <div class="tl-time"><b id="tlCur">0.00</b><span id="tlDur"> / 0.00s</span></div>
+  <input type="range" id="tlSeek" class="grow" min="0" max="1" step="0.001" value="0">
+  <select id="tlSpeed" title="播放速度 / Speed">
+    <option value="0.25">0.25×</option>
+    <option value="0.5">0.5×</option>
+    <option value="1" selected>1×</option>
+    <option value="1.5">1.5×</option>
+    <option value="2">2×</option>
+  </select>
+  <button id="tlLoop" class="on" title="循环 / Loop">↻</button>
+  <button id="tlImport" class="primary" data-i18n="tlImport">导入动画</button>
+  <button id="tlDemo" data-i18n="tlDemo" title="用当前角色生成一段示例动作">示例动作</button>
+  <input type="file" id="animFile" accept=".json,application/json" hidden>
+</div>
+<div id="toast"></div>
+<div id="err"></div>
+
+<script>
+"use strict";
+window.addEventListener("error", e => {
+  const d = document.getElementById("err");
+  if (d){ d.style.display = "block"; d.textContent = "运行错误 / Runtime error: " + e.message + "\n" + (e.filename || "") + ":" + e.lineno; }
+});
+
+const $ = s => document.querySelector(s);
+const DEG = Math.PI / 180;
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const hex2rgb = h => {
+  h = String(h).replace("#", "");
+  if (h.length === 3) h = h.split("").map(c => c + c).join("");
+  return [parseInt(h.slice(0,2),16)/255 || 0, parseInt(h.slice(2,4),16)/255 || 0, parseInt(h.slice(4,6),16)/255 || 0];
+};
+const rgbShade = (c, k) => [clamp(c[0]*k,0,1), clamp(c[1]*k,0,1), clamp(c[2]*k,0,1)];
+
+/* ============================ i18n ============================ */
+const I18N = {
+  zh: {
+    subtitle: "3D 摆拍台",
+    addChar: "＋ 角色", addProp: "＋ 场景物件 ▾", poses: "姿势预设 ▾",
+    shot: "出图 PNG", record: "● 录像 MP4", save: "保存", open: "打开", reset: "重置",
+    undoTitle: "撤销 (Ctrl+Z)", labelTitle: "显示/隐藏 A/B/C 标签 (L)",
+    recordTitle: "录制 3D 场景为 MP4（不含操作面板）",
+    scene: "场景", items: "项",
+    camera: "镜头", focal: "焦距", dist: "距离", camH: "机位高",
+    camFront: "正面", camSide: "侧面", camTop: "俯视", camLow: "仰视",
+    hint: "拖动空白处旋转 · 滚轮缩放 · 右键平移 · <b>点关节</b>后拖动摆姿 · 双击关节复位",
+    checker: "检查器",
+    empty: "选中角色或物件开始编辑。<br><br>· 点顶部 <b>＋ 角色</b> 添加人物<br>· 点身体上的<b>小圆点</b>选中关节，拖动即可摆姿<br>· 右键拖动画布 = 平移，滚轮 = 推拉<br>· 左下角面板调焦距，定你要拍的机位",
+    charTitle: "角色", propTitle: "物件",
+    nameL: "名称", tag: "标签", tagPh: "留空 = 自动 A / B / C",
+    color: "颜色", height: "身高", posX: "位置 X", posY: "位置 Y", posZ: "位置 Z", facing: "朝向",
+    joint: "关节", rotX: "旋转 X", rotY: "旋转 Y", rotZ: "旋转 Z",
+    resetJoint: "复位关节", snap: "贴地", mirror: "镜像", dupe: "复制角色", del: "删除",
+    size: "尺寸", w: "宽", h: "高", d: "厚", delProp: "删除物件",
+    propHint: "这个名称会作为标签显示在物件上方（导出图里也有）",
+    confirmReset: "重置场景？当前内容会清空。",
+    noUndo: "没有可撤销的操作", undone: "已撤销", addedChar: "已添加角色",
+    snapped: "已贴合地面", mirrored: "已镜像", jointReset: "已复位：", poseLabel: "姿势 · ",
+    saved: "工程已保存", loaded: "工程已载入", loadFail: "文件解析失败", resetDone: "已重置",
+    exported: "已导出 PNG", exportedTag: "（含标签）", needChar: "先添加一个角色",
+    recordStop: "■ 停止并保存", recordStarted: "开始录像，请保持本页可见；再次点击按钮停止并保存 MP4",
+    recordSaved: "MP4 录像已保存", recordStopping: "正在生成 MP4…",
+    recordUnsupported: "当前浏览器不支持直接录制 MP4，请使用最新版 Chrome / Edge / Safari",
+    recordFailed: "录像失败，请重试",
+    animLoaded: "动画已载入", animNone: "没有动作数据", animDemo: "已生成示例动作",
+    tlImport: "导入动画", tlDemo: "示例动作",
+    char: "角色", sceneEmpty: "场景是空的", copySuffix: " 副本", delTip: "删除",
+    errWebgl: "当前浏览器不支持 WebGL2，请用 Chrome / Edge 打开。"
+  },
+  en: {
+    subtitle: "3D pose stage",
+    addChar: "+ Character", addProp: "+ Prop ▾", poses: "Poses ▾",
+    shot: "Export PNG", record: "● Record MP4", save: "Save", open: "Open", reset: "Reset",
+    undoTitle: "Undo (Ctrl+Z)", labelTitle: "Show / hide A·B·C tags (L)",
+    recordTitle: "Record the 3D scene as MP4 (interface excluded)",
+    scene: "Scene", items: "items",
+    camera: "Camera", focal: "Focal", dist: "Distance", camH: "Height",
+    camFront: "Front", camSide: "Side", camTop: "Top", camLow: "Low",
+    hint: "Drag empty space to orbit · Wheel to zoom · Right-drag to pan · <b>Click a joint</b> and drag to pose · Double-click a joint to reset",
+    checker: "Inspector",
+    empty: "Select a character or a prop to start.<br><br>· Click <b>+ Character</b> to add a figure<br>· Click a <b>joint dot</b> on the body, then drag to pose<br>· Right-drag = pan, wheel = zoom<br>· The bottom-left panel sets the focal length",
+    charTitle: "Character", propTitle: "Prop",
+    nameL: "Name", tag: "Tag", tagPh: "blank = auto A / B / C",
+    color: "Color", height: "Height", posX: "Pos X", posY: "Pos Y", posZ: "Pos Z", facing: "Rotate",
+    joint: "Joint", rotX: "Rot X", rotY: "Rot Y", rotZ: "Rot Z",
+    resetJoint: "Reset joint", snap: "Ground", mirror: "Mirror", dupe: "Duplicate", del: "Delete",
+    size: "Size", w: "W", h: "H", d: "D", delProp: "Delete prop",
+    propHint: "Shown as a tag above the prop, also in the exported PNG",
+    confirmReset: "Reset the scene? Everything will be cleared.",
+    noUndo: "Nothing to undo", undone: "Undone", addedChar: "Character added",
+    snapped: "Snapped to ground", mirrored: "Mirrored", jointReset: "Reset: ", poseLabel: "Pose · ",
+    saved: "Project saved", loaded: "Project loaded", loadFail: "Could not read this file", resetDone: "Scene reset",
+    exported: "PNG exported", exportedTag: " (with tags)", needChar: "Add a character first",
+    recordStop: "■ Stop & save", recordStarted: "Recording started. Keep this page visible; click again to stop and save MP4",
+    recordSaved: "MP4 recording saved", recordStopping: "Creating MP4…",
+    recordUnsupported: "Direct MP4 recording is not supported. Please use the latest Chrome, Edge or Safari",
+    recordFailed: "Recording failed. Please try again",
+    animLoaded: "Motion loaded", animNone: "No motion data", animDemo: "Demo motion ready",
+    tlImport: "Import", tlDemo: "Demo",
+    char: "Character", sceneEmpty: "Scene is empty", copySuffix: " copy", delTip: "Delete",
+    errWebgl: "This browser does not support WebGL2. Please open it in Chrome / Edge."
+  }
+};
+/* 中英双语：部分词条用更紧凑的写法，避免占位过宽 */
+const BI = {
+  subtitle: "3D 摆拍台 / Pose Stage",
+  addChar: "＋ 角色 / Char", addProp: "＋ 物体 / Prop ▾", poses: "姿势 / Pose ▾",
+  shot: "出图 / PNG", record: "● 录像 / MP4", save: "保存 / Save", open: "打开 / Open", reset: "重置 / Reset",
+  undoTitle: "撤销 / Undo (Ctrl+Z)", labelTitle: "显示/隐藏 A B C 标签 / Tags (L)",
+  recordTitle: "录制场景为 MP4（不含面板）/ Record scene as MP4 (interface excluded)",
+  recordStop: "■ 停止保存 / Stop", recordStarted: "开始录像，请保持本页可见，再点一次停止保存 / Recording; keep this page visible and click again to stop",
+  recordSaved: "MP4 录像已保存 / MP4 recording saved", recordStopping: "正在生成 MP4… / Creating MP4…",
+  recordUnsupported: "浏览器不支持直接录制 MP4，请用最新版 Chrome / Edge / Safari · Direct MP4 recording is unsupported; use the latest Chrome / Edge / Safari",
+  recordFailed: "录像失败，请重试 / Recording failed, please try again",
+  scene: "场景 / Scene", items: "项 / items",
+  camera: "镜头 / Camera", focal: "焦距 / Focal", dist: "距离 / Dist", camH: "机位 / Height",
+  camFront: "正面 / Front", camSide: "侧面 / Side", camTop: "俯视 / Top", camLow: "仰视 / Low",
+  hint: "拖动空白旋转 · 滚轮缩放 · 右键平移 · <b>点关节</b>拖动摆姿<br>" +
+        "Drag to orbit · Wheel to zoom · Right-drag to pan · <b>Click a joint</b> and drag to pose",
+  checker: "检查器 / Inspector",
+  empty: "选中角色或物件开始编辑 / Select a character or a prop.<br><br>" +
+         "· 点身体上的小圆点，拖动摆姿<br>· Click a joint dot, then drag to pose<br>" +
+         "· 右键平移 · 滚轮推拉<br>· Right-drag = pan · Wheel = zoom<br>" +
+         "· 左下角调焦距定机位<br>· Bottom-left panel sets the focal length",
+  charTitle: "角色 / Character", propTitle: "物件 / Prop",
+  nameL: "名称 / Name", tag: "标签 / Tag", tagPh: "自动 A/B/C / auto",
+  color: "颜色 / Color", height: "身高 / H", posX: "位置X / PosX", posY: "位置Y / PosY",
+  posZ: "位置Z / PosZ", facing: "朝向 / Rotate",
+  joint: "关节 / Joint", rotX: "旋转X / RotX", rotY: "旋转Y / RotY", rotZ: "旋转Z / RotZ",
+  resetJoint: "复位 / Reset", snap: "贴地 / Ground", mirror: "镜像 / Mirror",
+  dupe: "复制 / Dup", del: "删除 / Delete",
+  size: "尺寸 / Size", w: "宽 / W", h: "高 / H", d: "厚 / D", delProp: "删除物件 / Delete prop",
+  propHint: "名称会显示在物件上方，导出图里也有 / Shown above the prop and in the PNG",
+  confirmReset: "重置场景？当前内容会清空。/ Reset the scene? Everything will be cleared.",
+  noUndo: "没有可撤销的操作 / Nothing to undo", undone: "已撤销 / Undone",
+  addedChar: "已添加角色 / Character added", snapped: "已贴合地面 / Snapped to ground",
+  mirrored: "已镜像 / Mirrored", jointReset: "已复位 / Reset: ", poseLabel: "姿势 / Pose · ",
+  saved: "工程已保存 / Project saved", loaded: "工程已载入 / Project loaded",
+  loadFail: "文件解析失败 / Could not read this file", resetDone: "已重置 / Scene reset",
+  exported: "已导出 PNG / PNG exported", exportedTag: "（含标签 / with tags）",
+  needChar: "先添加一个角色 / Add a character first",
+  char: "角色", sceneEmpty: "场景是空的 / Scene is empty", copySuffix: " 副本 / copy",
+  delTip: "删除 / Delete",
+  errWebgl: "需要 WebGL2，请用 Chrome / Edge 打开 · WebGL2 required, open in Chrome / Edge"
+};
+
+let lang = "bi";
+try {
+  const saved = localStorage.getItem("posestudio.mode");
+  if (saved === "zh" || saved === "en" || saved === "bi") lang = saved;
+} catch (e) {}
+
+function t(k){
+  if (lang === "bi"){
+    if (BI[k] !== undefined) return BI[k];
+    const zh = I18N.zh[k], en = I18N.en[k];
+    if (zh === undefined) return k;
+    return (zh === en) ? zh : zh + " / " + en;
+  }
+  return (I18N[lang] && I18N[lang][k] !== undefined) ? I18N[lang][k] : k;
+}
+function L(o){
+  if (typeof o === "string") return o;
+  if (!o) return "";
+  if (lang === "bi") return (o.zh === o.en) ? o.zh : o.zh + " / " + o.en;
+  return o[lang] || o.zh || "";
+}
+function autoCharName(i){
+  if (lang === "bi") return "角色 " + i + " / Character " + i;
+  return t("char") + " " + i;
+}
+const AUTO_NAME_RE = /^(角色|Character)\s*\d+/;
+
+/* ============================ mat4 (column-major) ============================ */
+const M4 = {
+  id(){ return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); },
+  mul(a, b){
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++){
+      const b0 = b[c*4], b1 = b[c*4+1], b2 = b[c*4+2], b3 = b[c*4+3];
+      for (let r = 0; r < 4; r++) o[c*4+r] = a[r]*b0 + a[4+r]*b1 + a[8+r]*b2 + a[12+r]*b3;
+    }
+    return o;
+  },
+  compose(p, e, s){
+    const rx = (e[0]||0)*DEG, ry = (e[1]||0)*DEG, rz = (e[2]||0)*DEG;
+    const ca = Math.cos(rx), sa = Math.sin(rx);
+    const cb = Math.cos(ry), sb = Math.sin(ry);
+    const cc = Math.cos(rz), sc = Math.sin(rz);
+    const sx = s ? s[0] : 1, sy = s ? s[1] : 1, sz = s ? s[2] : 1;
+    const m = new Float32Array(16);
+    m[0]  =  cb*cc*sx;             m[1]  =  cb*sc*sx;             m[2]  = -sb*sx;            m[3]  = 0;
+    m[4]  = (cc*sb*sa - sc*ca)*sy; m[5]  = (sc*sb*sa + cc*ca)*sy; m[6]  =  cb*sa*sy;         m[7]  = 0;
+    m[8]  = (cc*sb*ca + sc*sa)*sz; m[9]  = (sc*sb*ca - cc*sa)*sz; m[10] =  cb*ca*sz;         m[11] = 0;
+    m[12] = p[0]; m[13] = p[1]; m[14] = p[2]; m[15] = 1;
+    return m;
+  },
+  perspective(fovy, aspect, near, far){
+    const f = 1 / Math.tan(fovy/2), nf = 1 / (near - far);
+    return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+  },
+  lookAt(eye, center, up){
+    let zx = eye[0]-center[0], zy = eye[1]-center[1], zz = eye[2]-center[2];
+    let l = Math.hypot(zx,zy,zz) || 1; zx/=l; zy/=l; zz/=l;
+    let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+    l = Math.hypot(xx,xy,xz) || 1; xx/=l; xy/=l; xz/=l;
+    const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+    return new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx*eye[0]+xy*eye[1]+xz*eye[2]),
+      -(yx*eye[0]+yy*eye[1]+yz*eye[2]),
+      -(zx*eye[0]+zy*eye[1]+zz*eye[2]),
+      1
+    ]);
+  },
+  invert(a){
+    const o = new Float32Array(16);
+    const a00=a[0],a01=a[1],a02=a[2],a03=a[3], a10=a[4],a11=a[5],a12=a[6],a13=a[7],
+          a20=a[8],a21=a[9],a22=a[10],a23=a[11], a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+    const b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10,
+          b03=a01*a12-a02*a11, b04=a01*a13-a03*a11, b05=a02*a13-a03*a12,
+          b06=a20*a31-a21*a30, b07=a20*a32-a22*a30, b08=a20*a33-a23*a30,
+          b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+    let det = b00*b11-b01*b10+b02*b09+b03*b08-b04*b07+b05*b06;
+    if (!det) return M4.id();
+    det = 1/det;
+    o[0]=(a11*b11-a12*b10+a13*b09)*det;  o[1]=(a02*b10-a01*b11-a03*b09)*det;
+    o[2]=(a31*b05-a32*b04+a33*b03)*det;  o[3]=(a22*b04-a21*b05-a23*b03)*det;
+    o[4]=(a12*b08-a10*b11-a13*b07)*det;  o[5]=(a00*b11-a02*b08+a03*b07)*det;
+    o[6]=(a32*b02-a30*b05-a33*b01)*det;  o[7]=(a20*b05-a22*b02+a23*b01)*det;
+    o[8]=(a10*b10-a11*b08+a13*b06)*det;  o[9]=(a01*b08-a00*b10-a03*b06)*det;
+    o[10]=(a30*b04-a31*b02+a33*b00)*det; o[11]=(a21*b02-a20*b04-a23*b00)*det;
+    o[12]=(a11*b07-a10*b09-a12*b06)*det; o[13]=(a00*b09-a01*b07+a02*b06)*det;
+    o[14]=(a31*b01-a30*b03-a32*b00)*det; o[15]=(a20*b03-a21*b01+a22*b00)*det;
+    return o;
+  }
+};
+
+/* ============================ mat3 / quat ============================ */
+function normalMat3(m){
+  const sx = Math.hypot(m[0],m[1],m[2]) || 1;
+  const sy = Math.hypot(m[4],m[5],m[6]) || 1;
+  const sz = Math.hypot(m[8],m[9],m[10]) || 1;
+  return new Float32Array([m[0]/sx,m[1]/sx,m[2]/sx, m[4]/sy,m[5]/sy,m[6]/sy, m[8]/sz,m[9]/sz,m[10]/sz]);
+}
+function mat3FromM4(m){ return new Float32Array([m[0],m[1],m[2], m[4],m[5],m[6], m[8],m[9],m[10]]); }
+function qMul(a, b){
+  return [
+    a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+    a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0],
+    a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3],
+    a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2]
+  ];
+}
+function qAxis(axis, ang){
+  const l = Math.hypot(axis[0],axis[1],axis[2]) || 1;
+  const s = Math.sin(ang/2), c = Math.cos(ang/2);
+  return [axis[0]/l*s, axis[1]/l*s, axis[2]/l*s, c];
+}
+function qConj(q){ return [-q[0], -q[1], -q[2], q[3]]; }
+function qNormalize(q){
+  const l = Math.hypot(q[0],q[1],q[2],q[3]) || 1;
+  return [q[0]/l, q[1]/l, q[2]/l, q[3]/l];
+}
+function qFromMat3(m){
+  const tr = m[0] + m[4] + m[8];
+  let q;
+  if (tr > 0){
+    const s = Math.sqrt(tr + 1) * 2;
+    q = [(m[5]-m[7])/s, (m[6]-m[2])/s, (m[1]-m[3])/s, 0.25*s];
+  } else if (m[0] > m[4] && m[0] > m[8]){
+    const s = Math.sqrt(1 + m[0] - m[4] - m[8]) * 2;
+    q = [0.25*s, (m[1]+m[3])/s, (m[6]+m[2])/s, (m[5]-m[7])/s];
+  } else if (m[4] > m[8]){
+    const s = Math.sqrt(1 + m[4] - m[0] - m[8]) * 2;
+    q = [(m[1]+m[3])/s, 0.25*s, (m[5]+m[7])/s, (m[6]-m[2])/s];
+  } else {
+    const s = Math.sqrt(1 + m[8] - m[0] - m[4]) * 2;
+    q = [(m[6]+m[2])/s, (m[5]+m[7])/s, 0.25*s, (m[1]-m[3])/s];
+  }
+  return qNormalize(q);
+}
+function mat3FromQuat(q){
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const xx=x*x, yy=y*y, zz=z*z, xy=x*y, xz=x*z, yz=y*z, wx=w*x, wy=w*y, wz=w*z;
+  return new Float32Array([
+    1-2*(yy+zz), 2*(xy+wz),   2*(xz-wy),
+    2*(xy-wz),   1-2*(xx+zz), 2*(yz+wx),
+    2*(xz+wy),   2*(yz-wx),   1-2*(xx+yy)
+  ]);
+}
+/* Euler convention: R = Rz * Ry * Rx  (matches M4.compose). m is a column-major 3x3 */
+function eulerFromMat3(m){
+  const ry = Math.asin(clamp(-m[2], -1, 1));
+  let rx, rz;
+  if (Math.abs(m[2]) < 0.999999){
+    rx = Math.atan2(m[5], m[8]);
+    rz = Math.atan2(m[1], m[0]);
+  } else {
+    rx = Math.atan2(-m[7], m[4]);
+    rz = 0;
+  }
+  return [rx/DEG, ry/DEG, rz/DEG];
+}
+
+/* ============================ geometry ============================ */
+function sphereGeom(r, seg, rings, off, scale){
+  seg = seg || 18; rings = rings || 12;
+  const ox = off ? off[0] : 0, oy = off ? off[1] : 0, oz = off ? off[2] : 0;
+  const sx = scale ? scale[0] : 1, sy = scale ? scale[1] : 1, sz = scale ? scale[2] : 1;
+  const pos = [], nrm = [], idx = [];
+  for (let i = 0; i <= rings; i++){
+    const phi = (i/rings) * Math.PI;
+    const sp = Math.sin(phi), cp = Math.cos(phi);
+    for (let j = 0; j <= seg; j++){
+      const th = (j/seg) * Math.PI * 2;
+      const nx = sp*Math.cos(th), ny = cp, nz = sp*Math.sin(th);
+      pos.push(ox + nx*r*sx, oy + ny*r*sy, oz + nz*r*sz);
+      const l = Math.hypot(nx/sx, ny/sy, nz/sz) || 1;
+      nrm.push((nx/sx)/l, (ny/sy)/l, (nz/sz)/l);
+    }
+  }
+  for (let i = 0; i < rings; i++){
+    for (let j = 0; j < seg; j++){
+      const a = i*(seg+1)+j, b = a + seg + 1;
+      idx.push(a, b, a+1, b, b+1, a+1);
+    }
+  }
+  return { pos:new Float32Array(pos), nrm:new Float32Array(nrm), idx:new Uint16Array(idx) };
+}
+
+/* capsule: joint at y=0, extends to dir*len, radius r; capK squashes the caps */
+function capsuleGeom(r, len, dir, capK){
+  dir = dir || -1;
+  capK = capK === undefined ? 1 : capK;
+  const SEG = 14, NC = 5;
+  const rings = [];
+  for (let i = 0; i <= NC; i++){
+    const phi = -Math.PI/2 + (Math.PI/2) * (i/NC);
+    rings.push({ y: dir*r*capK*Math.sin(phi), rho: r*Math.cos(phi), cap: 0 });
+  }
+  for (let i = 0; i <= NC; i++){
+    const t = i/NC;
+    rings.push({ y: dir*(r*capK + (len - r*capK)*t), rho: r, cap: 1 });
+  }
+  for (let i = 1; i <= NC; i++){
+    const psi = (Math.PI/2) * (i/NC);
+    rings.push({ y: dir*(len + r*capK*Math.sin(psi)), rho: r*Math.cos(psi), cap: 2 });
+  }
+  const pos = [], nrm = [], idx = [];
+  for (let k = 0; k < rings.length; k++){
+    const R = rings[k];
+    for (let j = 0; j <= SEG; j++){
+      const th = (j/SEG) * Math.PI * 2;
+      const ca = Math.cos(th), sa = Math.sin(th);
+      const x = R.rho*ca, z = R.rho*sa;
+      pos.push(x, R.y, z);
+      if (R.cap === 1) nrm.push(ca, 0, sa);
+      else if (R.cap === 0) nrm.push(x/r, R.y/(r*capK), z/r);
+      else nrm.push(x/r, (R.y - dir*len)/(r*capK), z/r);
+    }
+  }
+  const W = SEG + 1;
+  for (let k = 0; k < rings.length - 1; k++){
+    for (let j = 0; j < SEG; j++){
+      const a = k*W + j, b = a + W;
+      idx.push(a, b, a+1, b, b+1, a+1);
+    }
+  }
+  return { pos:new Float32Array(pos), nrm:new Float32Array(nrm), idx:new Uint16Array(idx) };
+}
+
+function boxGeom(w, h, d, off){
+  const ox = off ? off[0] : 0, oy = off ? off[1] : 0, oz = off ? off[2] : 0;
+  const hx = w/2, hy = h/2, hz = d/2;
+  const faces = [
+    [[ hx,-hy,-hz],[ hx, hy,-hz],[ hx, hy, hz],[ hx,-hy, hz],[1,0,0]],
+    [[-hx,-hy, hz],[-hx, hy, hz],[-hx, hy,-hz],[-hx,-hy,-hz],[-1,0,0]],
+    [[-hx, hy,-hz],[-hx, hy, hz],[ hx, hy, hz],[ hx, hy,-hz],[0,1,0]],
+    [[-hx,-hy, hz],[-hx,-hy,-hz],[ hx,-hy,-hz],[ hx,-hy, hz],[0,-1,0]],
+    [[-hx,-hy, hz],[ hx,-hy, hz],[ hx, hy, hz],[-hx, hy, hz],[0,0,1]],
+    [[ hx,-hy,-hz],[-hx,-hy,-hz],[-hx, hy,-hz],[ hx, hy,-hz],[0,0,-1]]
+  ];
+  const pos = [], nrm = [], idx = [];
+  faces.forEach((f, fi) => {
+    for (let i = 0; i < 4; i++){
+      pos.push(f[i][0]+ox, f[i][1]+oy, f[i][2]+oz);
+      nrm.push(f[4][0], f[4][1], f[4][2]);
+    }
+    const b = fi*4;
+    idx.push(b, b+1, b+2, b, b+2, b+3);
+  });
+  return { pos:new Float32Array(pos), nrm:new Float32Array(nrm), idx:new Uint16Array(idx) };
+}
+
+function quadGeom(size, y){
+  const s = size/2, yy = y || 0;
+  return {
+    pos: new Float32Array([-s,yy,-s, -s,yy,s, s,yy,s, s,yy,-s]),
+    nrm: new Float32Array([0,1,0, 0,1,0, 0,1,0, 0,1,0]),
+    idx: new Uint16Array([0,1,2, 0,2,3])
+  };
+}
+
+function cylinderGeom(){
+  const SEG = 22, pos = [], nrm = [], idx = [];
+  const r = 0.5, h = 0.5;
+  for (let i = 0; i <= 1; i++){
+    const y = i ? h : -h;
+    for (let j = 0; j <= SEG; j++){
+      const th = (j/SEG) * Math.PI * 2;
+      pos.push(r*Math.cos(th), y, r*Math.sin(th));
+      nrm.push(Math.cos(th), 0, Math.sin(th));
+    }
+  }
+  for (let j = 0; j < SEG; j++){
+    const a = j, b = j + SEG + 1;
+    idx.push(a, b, a+1, b, b+1, a+1);
+  }
+  for (let i = 0; i < 2; i++){
+    const y = i ? h : -h, base = pos.length/3;
+    pos.push(0, y, 0); nrm.push(0, i ? 1 : -1, 0);
+    for (let j = 0; j <= SEG; j++){
+      const th = (j/SEG) * Math.PI * 2;
+      pos.push(r*Math.cos(th), y, r*Math.sin(th));
+      nrm.push(0, i ? 1 : -1, 0);
+    }
+    for (let j = 0; j < SEG; j++){
+      if (i) idx.push(base, base+1+j, base+2+j);
+      else   idx.push(base, base+2+j, base+1+j);
+    }
+  }
+  return { pos:new Float32Array(pos), nrm:new Float32Array(nrm), idx:new Uint16Array(idx) };
+}
+
+/* ============================ webgl ============================ */
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl2", { antialias:true, alpha:false, preserveDrawingBuffer:true, powerPreference:"high-performance" });
+if (!gl){
+  const d = document.getElementById("err");
+  d.style.display = "block";
+  d.textContent = t("errWebgl");
+  throw new Error("no webgl2");
+}
+gl.enable(gl.DEPTH_TEST);
+gl.disable(gl.CULL_FACE);
+
+const VS = `#version 300 es
+in vec3 aPos; in vec3 aNrm;
+uniform mat4 uModel, uView, uProj;
+uniform mat3 uNMat;
+out vec3 vN; out vec3 vW; out vec3 vL;
+void main(){
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vW = wp.xyz; vL = aPos;
+  vN = normalize(uNMat * aNrm);
+  gl_Position = uProj * uView * wp;
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vW; in vec3 vL;
+uniform vec3 uColor; uniform vec3 uCam;
+uniform float uMode; uniform float uAlpha;
+out vec4 frag;
+void main(){
+  if (uMode > 2.5){
+    float d = length(vL.xz);
+    float a = smoothstep(1.0, 0.25, d) * uAlpha;
+    if (a <= 0.002) discard;
+    frag = vec4(0.0, 0.0, 0.0, a);
+    return;
+  }
+  if (uMode > 1.5){
+    vec2 p = vW.xz;
+    vec2 g = abs(fract(p - 0.5) - 0.5) / max(fwidth(p), vec2(1e-5));
+    float line = 1.0 - min(min(g.x, g.y), 1.0);
+    float d = length(vW.xz - uCam.xz);
+    float fade = 1.0 - smoothstep(7.0, 26.0, d);
+    vec3 col = uColor + line * fade * vec3(0.16, 0.20, 0.26);
+    col += line * fade * 0.10 * vec3(0.5, 0.9, 1.0);
+    float fog = smoothstep(10.0, 46.0, length(vW.xz - uCam.xz));
+    col = mix(col, vec3(0.035, 0.042, 0.058), fog);
+    frag = vec4(col, 1.0);
+    return;
+  }
+  if (uMode > 0.5){
+    frag = vec4(uColor, uAlpha);
+    return;
+  }
+  vec3 n = normalize(vN);
+  if (!gl_FrontFacing) n = -n;
+  vec3 v = normalize(uCam - vW);
+  vec3 l = normalize(vec3(-0.42, 0.86, 0.52));
+  float dif = max(dot(n, l), 0.0);
+  vec3 amb = mix(vec3(0.17,0.16,0.17), vec3(0.31,0.32,0.35), n.y*0.5 + 0.5);
+  vec3 h = normalize(l + v);
+  float spec = pow(max(dot(n, h), 0.0), 42.0) * 0.32;
+  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;
+  vec3 col = uColor * (amb + dif * vec3(0.98, 0.95, 0.90));
+  col += spec * vec3(1.0, 0.98, 0.94);
+  col += rim * vec3(0.35, 0.52, 0.95);
+  frag = vec4(col, uAlpha);
+}`;
+
+const BGVS = `#version 300 es
+in vec2 aP; out vec2 vUv;
+void main(){ vUv = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.999, 1.0); }`;
+const BGFS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform vec3 uTop, uBot;
+out vec4 frag;
+void main(){
+  float t = smoothstep(0.0, 1.0, vUv.y);
+  vec3 c = mix(uBot, uTop, t);
+  float v = 1.0 - length((vUv - vec2(0.5, 0.55)) * vec2(1.15, 1.0));
+  c += max(v, 0.0) * 0.06 * vec3(0.35, 0.55, 1.0);
+  frag = vec4(c, 1.0);
+}`;
+
+function compile(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("shader: " + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error("link: " + gl.getProgramInfoLog(p));
+  return p;
+}
+
+const PROG = program(VS, FS);
+const U = {
+  model: gl.getUniformLocation(PROG, "uModel"),
+  view:  gl.getUniformLocation(PROG, "uView"),
+  proj:  gl.getUniformLocation(PROG, "uProj"),
+  nmat:  gl.getUniformLocation(PROG, "uNMat"),
+  color: gl.getUniformLocation(PROG, "uColor"),
+  cam:   gl.getUniformLocation(PROG, "uCam"),
+  mode:  gl.getUniformLocation(PROG, "uMode"),
+  alpha: gl.getUniformLocation(PROG, "uAlpha")
+};
+const A = {
+  pos: gl.getAttribLocation(PROG, "aPos"),
+  nrm: gl.getAttribLocation(PROG, "aNrm")
+};
+
+const BGP = program(BGVS, BGFS);
+const BGU = { top: gl.getUniformLocation(BGP, "uTop"), bot: gl.getUniformLocation(BGP, "uBot") };
+const BGA = gl.getAttribLocation(BGP, "aP");
+const bgBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+
+const geomCache = new Map();
+function upload(g){
+  const vb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, g.pos, gl.STATIC_DRAW);
+  const nb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, nb);
+  gl.bufferData(gl.ARRAY_BUFFER, g.nrm, gl.STATIC_DRAW);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, g.idx, gl.STATIC_DRAW);
+  return { vb, nb, ib, count: g.idx.length };
+}
+function geom(key, maker){
+  let g = geomCache.get(key);
+  if (!g){ g = upload(maker()); geomCache.set(key, g); }
+  return g;
+}
+function drawGeom(G, model, color, mode, alpha){
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.vb);
+  gl.enableVertexAttribArray(A.pos);
+  gl.vertexAttribPointer(A.pos, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.nb);
+  gl.enableVertexAttribArray(A.nrm);
+  gl.vertexAttribPointer(A.nrm, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, G.ib);
+  gl.uniformMatrix4fv(U.model, false, model);
+  gl.uniformMatrix3fv(U.nmat, false, normalMat3(model));
+  gl.uniform3fv(U.color, color);
+  gl.uniform1f(U.mode, mode || 0);
+  gl.uniform1f(U.alpha, alpha === undefined ? 1 : alpha);
+  gl.drawElements(gl.TRIANGLES, G.count, gl.UNSIGNED_SHORT, 0);
+}
+
+/* ============================ skeleton ============================ */
+const SK = [
+  { n:"hips",   p:null,    o:[0,0,0],           dir: 1, len:0.12, r:0.118, capK:0.35, shade:0.94, label:{zh:"胯",en:"Hip"} },
+  { n:"spine",  p:"hips",  o:[0,0.02,0],        dir: 1, len:0.20, r:0.118, capK:0.25, label:{zh:"腰",en:"Spine"} },
+  { n:"chest",  p:"spine", o:[0,0.22,0],        dir: 1, len:0.22, r:0.132, capK:0.35, shade:0.98, label:{zh:"胸",en:"Chest"} },
+  { n:"neck",   p:"chest", o:[0,0.26,0],        dir: 1, len:0.045, r:0.045, label:{zh:"颈",en:"Neck"} },
+  { n:"head",   p:"neck",  o:[0,0.075,0],       dir: 1, len:0.10, r:0.113, kind:"sphere",
+    off:[0,0.10,0], sc:[1,1.12,0.96], label:{zh:"头",en:"Head"} },
+
+  { n:"upperArmL", p:"chest", o:[ 0.19,0.155,0], dir:-1, len:0.28, r:0.052, label:{zh:"左肩",en:"L.Shoulder"} },
+  { n:"forearmL",  p:"upperArmL", o:[0,-0.28,0], dir:-1, len:0.27, r:0.043, label:{zh:"左肘",en:"L.Elbow"} },
+  { n:"handL",     p:"forearmL",  o:[0,-0.27,0], dir:-1, len:0.09, r:0.046, label:{zh:"左腕",en:"L.Wrist"} },
+  { n:"upperArmR", p:"chest", o:[-0.19,0.155,0], dir:-1, len:0.28, r:0.052, label:{zh:"右肩",en:"R.Shoulder"} },
+  { n:"forearmR",  p:"upperArmR", o:[0,-0.28,0], dir:-1, len:0.27, r:0.043, label:{zh:"右肘",en:"R.Elbow"} },
+  { n:"handR",     p:"forearmR",  o:[0,-0.27,0], dir:-1, len:0.09, r:0.046, label:{zh:"右腕",en:"R.Wrist"} },
+
+  { n:"thighL", p:"hips", o:[ 0.10,-0.02,0], dir:-1, len:0.42, r:0.085, label:{zh:"左髋",en:"L.Hip"} },
+  { n:"shinL",  p:"thighL", o:[0,-0.42,0],   dir:-1, len:0.42, r:0.058, label:{zh:"左膝",en:"L.Knee"} },
+  { n:"footL",  p:"shinL",  o:[0,-0.42,0],   dir:-1, len:0.06, r:0.03, kind:"box",
+    w:0.105, h:0.085, d:0.245, off:[0,-0.012,0.06], label:{zh:"左踝",en:"L.Ankle"} },
+  { n:"thighR", p:"hips", o:[-0.10,-0.02,0], dir:-1, len:0.42, r:0.085, label:{zh:"右髋",en:"R.Hip"} },
+  { n:"shinR",  p:"thighR", o:[0,-0.42,0],   dir:-1, len:0.42, r:0.058, label:{zh:"右膝",en:"R.Knee"} },
+  { n:"footR",  p:"shinR",  o:[0,-0.42,0],   dir:-1, len:0.06, r:0.03, kind:"box",
+    w:0.105, h:0.085, d:0.245, off:[0,-0.012,0.06], label:{zh:"右踝",en:"R.Ankle"} }
+];
+const SKMAP = {};
+SK.forEach(b => SKMAP[b.n] = b);
+const JOINT_GROUPS = [
+  [{zh:"躯干",en:"Torso"}, ["hips","spine","chest","neck","head"]],
+  [{zh:"左臂",en:"L arm"}, ["upperArmL","forearmL","handL"]],
+  [{zh:"右臂",en:"R arm"}, ["upperArmR","forearmR","handR"]],
+  [{zh:"左腿",en:"L leg"}, ["thighL","shinL","footL"]],
+  [{zh:"右腿",en:"R leg"}, ["thighR","shinR","footR"]]
+];
+const DEFAULT_ROOT_Y = 0.9145;
+
+function boneGeom(b){
+  const key = [b.kind||"capsule", b.r, b.len, b.dir, b.capK, b.w, b.h, b.d,
+               b.off ? b.off.join(",") : "", b.sc ? b.sc.join(",") : ""].join("|");
+  return geom(key, () => {
+    if (b.kind === "sphere") return sphereGeom(b.r, 20, 14, b.off, b.sc);
+    if (b.kind === "box")    return boxGeom(b.w, b.h, b.d, b.off);
+    return capsuleGeom(b.r, b.len, b.dir, b.capK);
+  });
+}
+
+/* ============================ pose presets ============================ */
+const POSES = {
+  idle: { name:{zh:"自然站",en:"Idle"}, bones:{
+    upperArmL:[ -4,0, 8], forearmL:[-8,0, 4],
+    upperArmR:[ -4,0,-8], forearmR:[-8,0,-4],
+    head:[2,0,0], spine:[-1,0,0]
+  }},
+  tpose: { name:{zh:"T-Pose",en:"T-Pose"}, bones:{
+    upperArmL:[0,0,90], upperArmR:[0,0,-90]
+  }},
+  walk: { name:{zh:"走路",en:"Walk"}, bones:{
+    thighL:[-28,0,2], shinL:[14,0,0], footL:[-6,0,0],
+    thighR:[ 20,0,-2], shinR:[6,0,0], footR:[-16,0,0],
+    upperArmL:[18,0,6], forearmL:[-18,0,0],
+    upperArmR:[-20,0,-6], forearmR:[-24,0,0],
+    spine:[3,0,0], chest:[0,4,0], neck:[-2,0,0]
+  }},
+  run: { name:{zh:"奔跑",en:"Run"}, bones:{
+    thighL:[-50,0,3], shinL:[46,0,0], footL:[2,0,0],
+    thighR:[ 28,0,-3], shinR:[86,0,0], footR:[-24,0,0],
+    upperArmL:[-42,0,8], forearmL:[-92,0,10],
+    upperArmR:[ 40,0,-8], forearmR:[-96,0,-10],
+    spine:[12,0,0], chest:[0,6,0], head:[-6,0,0]
+  }},
+  sit: { name:{zh:"坐姿",en:"Sit"}, bones:{
+    thighL:[-86,0,4], shinL:[86,0,0], footL:[-4,0,0],
+    thighR:[-86,0,-4], shinR:[86,0,0], footR:[-4,0,0],
+    spine:[6,0,0], chest:[-4,0,0],
+    upperArmL:[-28,0,10], forearmL:[-52,0,6],
+    upperArmR:[-28,0,-10], forearmR:[-52,0,-6]
+  }},
+  crouch: { name:{zh:"蹲下",en:"Crouch"}, bones:{
+    thighL:[-100,0,7], shinL:[112,0,0], footL:[-14,0,0],
+    thighR:[-100,0,-7], shinR:[112,0,0], footR:[-14,0,0],
+    spine:[22,0,0], chest:[8,0,0], neck:[-12,0,0],
+    upperArmL:[-52,0,12], forearmL:[-30,0,6],
+    upperArmR:[-52,0,-12], forearmR:[-30,0,-6]
+  }},
+  wave: { name:{zh:"招手",en:"Wave"}, bones:{
+    upperArmR:[-8,0,-96], forearmR:[0,0,-62], handR:[0,0,-14],
+    upperArmL:[-4,0,8], forearmL:[-14,0,4],
+    spine:[0,-6,0], head:[4,10,-6]
+  }},
+  punch: { name:{zh:"出拳",en:"Punch"}, bones:{
+    upperArmR:[-88,0,-6], forearmR:[-4,0,0],
+    upperArmL:[26,0,10], forearmL:[-104,0,8],
+    spine:[4,-16,0], chest:[0,-10,0], head:[0,14,0],
+    thighL:[-12,0,3], shinL:[14,0,0], thighR:[10,0,-3], shinR:[18,0,0]
+  }},
+  think: { name:{zh:"思考",en:"Think"}, bones:{
+    upperArmR:[-52,0,-16], forearmR:[-108,0,-34], handR:[0,0,-10],
+    upperArmL:[-14,0,14], forearmL:[-44,0,10],
+    head:[8,-10,-4], neck:[4,0,0], spine:[2,0,0]
+  }},
+  point: { name:{zh:"指向",en:"Point"}, bones:{
+    upperArmR:[-82,0,-14],
+    upperArmL:[-4,0,8], forearmL:[-12,0,4],
+    spine:[0,-10,0], chest:[0,-8,0], head:[0,16,-2]
+  }},
+  dance: { name:{zh:"舞动",en:"Dance"}, bones:{
+    upperArmL:[-10,0,58], forearmL:[0,0,44],
+    upperArmR:[-10,0,-58], forearmR:[0,0,-44],
+    thighL:[-12,0,6], shinL:[24,0,0], footL:[-8,0,0],
+    thighR:[8,0,-6], shinR:[10,0,0],
+    hips:[0,0,7], chest:[0,10,0], head:[-4,-12,8]
+  }},
+  fall: { name:{zh:"摔倒",en:"Fall"}, noSnap:true, rootY:-0.55, bones:{
+    hips:[-78,0,0], spine:[10,0,0], chest:[6,0,0], head:[10,0,0],
+    thighL:[-30,0,10], shinL:[60,0,0], thighR:[-40,0,-10], shinR:[40,0,0],
+    upperArmL:[-60,0,40], forearmL:[-30,0,10],
+    upperArmR:[-50,0,-46], forearmR:[-30,0,-10]
+  }}
+};
+
+/* ============================ state ============================ */
+const PROP_TYPES = {
+  cube:    { name:{zh:"方块",en:"Cube"},     size:[0.6,0.6,0.6],   color:"#8d93a3" },
+  platform:{ name:{zh:"地台",en:"Platform"}, size:[2.6,0.14,2.6],  color:"#6f7686" },
+  wall:    { name:{zh:"墙体",en:"Wall"},     size:[2.6,2.6,0.14],  color:"#79808f" },
+  step:    { name:{zh:"台阶",en:"Step"},     size:[1.4,0.28,0.7],  color:"#767e8f" },
+  pillar:  { name:{zh:"圆柱",en:"Pillar"},   size:[0.5,2.2,0.5],   color:"#8a92a3" },
+  ball:    { name:{zh:"球体",en:"Sphere"},   size:[0.8,0.8,0.8],   color:"#9aa2b3" }
+};
+
+let idSeq = 1;
+const state = {
+  chars: [], props: [],
+  sel: null,
+  joint: "upperArmL",
+  showLabels: true,
+  anim: null, playing: false, time: 0, speed: 1,
+  cam: { target:[0,1.02,0], yaw:0.52, pitch:0.10, dist:4.3, focal:40 },
+  history: []
+};
+
+function makeChar(preset){
+  const c = {
+    id: "c" + (idSeq++), kind:"char",
+    name: autoCharName(state.chars.length + 1),
+    color: "#d9b58f",
+    label: "",
+    pos: [0, 0], rotY: 0, scale: 1, rootY: DEFAULT_ROOT_Y,
+    pose: {}
+  };
+  SK.forEach(b => c.pose[b.n] = { x:0, y:0, z:0 });
+  if (preset && POSES[preset]) applyPoseTo(c, preset);
+  return c;
+}
+function applyPoseTo(c, key){
+  const P = POSES[key];
+  if (!P) return;
+  SK.forEach(b => c.pose[b.n] = { x:0, y:0, z:0 });
+  for (const n in P.bones){
+    if (c.pose[n]) c.pose[n] = { x:P.bones[n][0], y:P.bones[n][1], z:P.bones[n][2] };
+  }
+  c.rootY = DEFAULT_ROOT_Y + (P.rootY || 0);
+  if (!P.noSnap) snapToGround(c);
+}
+
+function makeProp(type){
+  const T = PROP_TYPES[type] || PROP_TYPES.cube;
+  return {
+    id: "p" + (idSeq++), kind:"prop", type,
+    name: L(T.name),
+    pos: [0, T.size[1]/2, 0],
+    rotY: 0,
+    size: T.size.slice(),
+    color: T.color
+  };
+}
+const findChar = id => state.chars.find(c => c.id === id);
+const findProp = id => state.props.find(p => p.id === id);
+const selChar = () => state.sel && state.sel.kind === "char" ? findChar(state.sel.id) : null;
+const selProp = () => state.sel && state.sel.kind === "prop" ? findProp(state.sel.id) : null;
+
+/* ============================ camera ============================ */
+function camEye(){
+  const c = state.cam, p = c.pitch * DEG;
+  return [
+    c.target[0] + c.dist * Math.cos(p) * Math.sin(c.yaw),
+    c.target[1] + c.dist * Math.sin(p),
+    c.target[2] + c.dist * Math.cos(p) * Math.cos(c.yaw)
+  ];
+}
+function viewProj(){
+  const eye = camEye();
+  const view = M4.lookAt(eye, state.cam.target, [0,1,0]);
+  const aspect = canvas.width / Math.max(1, canvas.height);
+  const fov = 2 * Math.atan(12 / state.cam.focal);
+  const proj = M4.perspective(fov, aspect, 0.05, 400);
+  return { eye, view, proj, vp: M4.mul(proj, view) };
+}
+
+/* ============================ character matrices ============================ */
+const ZERO3 = { x:0, y:0, z:0 };
+function boneWorld(c){
+  const out = new Map();
+  const base = M4.compose([c.pos[0], c.rootY, c.pos[1]], [0, c.rotY, 0], [c.scale, c.scale, c.scale]);
+  for (const b of SK){
+    const e = c.pose[b.n] || ZERO3;
+    const local = M4.compose(b.o, [e.x, e.y, e.z], [1,1,1]);
+    const pm = b.p ? out.get(b.p).m : base;
+    const m = M4.mul(pm, local);
+    out.set(b.n, { m, pos:[m[12], m[13], m[14]], quat:qFromMat3(mat3FromM4(m)) });
+  }
+  return out;
+}
+function footLowest(c){
+  const W = boneWorld(c);
+  let minY = Infinity;
+  for (const n of ["footL","footR"]){
+    const m = W.get(n).m, b = SKMAP[n];
+    for (let i = 0; i < 8; i++){
+      const sx = (i & 1) ? 1 : -1, sy = (i & 2) ? 1 : -1, sz = (i & 4) ? 1 : -1;
+      const px = b.off[0] + sx*b.w/2, py = b.off[1] + sy*b.h/2, pz = b.off[2] + sz*b.d/2;
+      const y = m[1]*px + m[5]*py + m[9]*pz + m[13];
+      if (y < minY) minY = y;
+    }
+  }
+  return minY;
+}
+function snapToGround(c){
+  const y = footLowest(c);
+  if (isFinite(y)) c.rootY = c.rootY - y;
+}
+
+/* ============================ picking ============================ */
+function rayFromScreen(px, py){
+  const r = canvas.getBoundingClientRect();
+  const x = ((px - r.left) / r.width) * 2 - 1;
+  const y = 1 - ((py - r.top) / r.height) * 2;
+  const inv = M4.invert(viewProj().vp);
+  const un = (nx, ny, nz) => {
+    const w = inv[3]*nx + inv[7]*ny + inv[11]*nz + inv[15];
+    return [
+      (inv[0]*nx + inv[4]*ny + inv[8]*nz + inv[12]) / w,
+      (inv[1]*nx + inv[5]*ny + inv[9]*nz + inv[13]) / w,
+      (inv[2]*nx + inv[6]*ny + inv[10]*nz + inv[14]) / w
+    ];
+  };
+  const a = un(x, y, -1), b = un(x, y, 1);
+  let d = [b[0]-a[0], b[1]-a[1], b[2]-a[2]];
+  const l = Math.hypot(d[0], d[1], d[2]) || 1;
+  return { o: a, d: [d[0]/l, d[1]/l, d[2]/l] };
+}
+function raySphere(o, d, c, r){
+  const oc = [o[0]-c[0], o[1]-c[1], o[2]-c[2]];
+  const b = oc[0]*d[0] + oc[1]*d[1] + oc[2]*d[2];
+  const cc = oc[0]*oc[0] + oc[1]*oc[1] + oc[2]*oc[2] - r*r;
+  const h = b*b - cc;
+  if (h < 0) return -1;
+  const s = Math.sqrt(h);
+  let t = -b - s;
+  if (t < 0) t = -b + s;
+  return t;
+}
+function raySegDist(o, d, a, b){
+  const u = [b[0]-a[0], b[1]-a[1], b[2]-a[2]];
+  const r0 = [a[0]-o[0], a[1]-o[1], a[2]-o[2]];
+  const A = u[0]*u[0] + u[1]*u[1] + u[2]*u[2];
+  const B = u[0]*d[0] + u[1]*d[1] + u[2]*d[2];
+  const C = u[0]*r0[0] + u[1]*r0[1] + u[2]*r0[2];
+  const D = d[0]*r0[0] + d[1]*r0[1] + d[2]*r0[2];
+  const E = d[0]*d[0] + d[1]*d[1] + d[2]*d[2];
+  const den = A*E - B*B;
+  const s = Math.abs(den) < 1e-9 ? 0 : clamp((B*D - C*E) / den, 0, 1);
+  const t = Math.max(0, (B*s + D) / E);
+  const p = [a[0] + u[0]*s, a[1] + u[1]*s, a[2] + u[2]*s];
+  const q = [o[0] + d[0]*t, o[1] + d[1]*t, o[2] + d[2]*t];
+  return { dist: Math.hypot(p[0]-q[0], p[1]-q[1], p[2]-q[2]), t };
+}
+function rayOBB(o, d, model){
+  const inv = M4.invert(model);
+  const tx = (x, y, z) => [
+    inv[0]*x + inv[4]*y + inv[8]*z + inv[12],
+    inv[1]*x + inv[5]*y + inv[9]*z + inv[13],
+    inv[2]*x + inv[6]*y + inv[10]*z + inv[14]
+  ];
+  const p = tx(o[0], o[1], o[2]);
+  const q = tx(o[0]+d[0], o[1]+d[1], o[2]+d[2]);
+  const dir = [q[0]-p[0], q[1]-p[1], q[2]-p[2]];
+  let tmin = 0, tmax = 1e9;
+  for (let i = 0; i < 3; i++){
+    if (Math.abs(dir[i]) < 1e-8){
+      if (p[i] < -0.5 || p[i] > 0.5) return -1;
+    } else {
+      let t1 = (-0.5 - p[i]) / dir[i];
+      let t2 = ( 0.5 - p[i]) / dir[i];
+      if (t1 > t2){ const tt = t1; t1 = t2; t2 = tt; }
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return -1;
+    }
+  }
+  return tmin;
+}
+function pickAt(px, py){
+  const { o, d } = rayFromScreen(px, py);
+  let best = null;
+  const consider = (t, obj) => { if (t >= 0 && (!best || t < best.t)) best = Object.assign({ t }, obj); };
+
+  for (const c of state.chars){
+    const W = c._w || boneWorld(c);
+    for (const b of SK){
+      const t = raySphere(o, d, W.get(b.n).pos, 0.055 * c.scale + 0.015);
+      if (t >= 0) consider(t - 0.2, { type:"joint", id:c.id, bone:b.n });
+    }
+  }
+  if (best) return best;
+
+  for (const c of state.chars){
+    const W = c._w || boneWorld(c);
+    for (const b of SK){
+      const node = W.get(b.n), m = node.m;
+      const ax = Math.hypot(m[4], m[5], m[6]) || 1;
+      const dd = b.dir * b.len * c.scale;
+      const end = [node.pos[0] + m[4]/ax*dd, node.pos[1] + m[5]/ax*dd, node.pos[2] + m[6]/ax*dd];
+      const rr = (b.r || 0.06) * c.scale * 1.08;
+      const R = raySegDist(o, d, node.pos, end);
+      if (R.dist < rr) consider(R.t, { type:"bone", id:c.id, bone:b.n });
+    }
+  }
+  for (const p of state.props){
+    const t = rayOBB(o, d, propMatrix(p));
+    if (t >= 0) consider(t, { type:"prop", id:p.id });
+  }
+  return best;
+}
+function propMatrix(p){
+  return M4.compose(p.pos, [0, p.rotY, 0], p.size);
+}
+
+/* ============================ shared geometry ============================ */
+const G_GROUND = geom("ground", () => quadGeom(160, 0));
+const G_SHADOW = geom("shadow", () => quadGeom(2, 0));
+const G_HANDLE = geom("handle", () => sphereGeom(1, 12, 8));
+const G_CYL    = geom("cyl", () => cylinderGeom());
+const G_CUBE   = geom("cube", () => boxGeom(1,1,1));
+const G_SPH    = geom("sph", () => sphereGeom(0.5, 22, 16));
+const G_EYE    = geom("eye", () => sphereGeom(0.0165, 10, 8));
+function propGeom(type){
+  if (type === "pillar") return G_CYL;
+  if (type === "ball") return G_SPH;
+  return G_CUBE;
+}
+
+/* ============================ render ============================ */
+const labelCanvas = document.getElementById("labels");
+const lctx = labelCanvas.getContext("2d");
+
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(canvas.clientWidth * dpr);
+  const h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+  if (labelCanvas.width !== w || labelCanvas.height !== h){ labelCanvas.width = w; labelCanvas.height = h; }
+}
+function renderFrame(hideHandles){
+  const V = viewProj();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.043, 0.05, 0.066, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(BGP);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf);
+  gl.enableVertexAttribArray(BGA);
+  gl.vertexAttribPointer(BGA, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform3fv(BGU.top, [0.10, 0.12, 0.17]);
+  gl.uniform3fv(BGU.bot, [0.035, 0.042, 0.058]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST);
+
+  gl.useProgram(PROG);
+  gl.uniformMatrix4fv(U.view, false, V.view);
+  gl.uniformMatrix4fv(U.proj, false, V.proj);
+  gl.uniform3fv(U.cam, V.eye);
+
+  drawGeom(G_GROUND, M4.id(), [0.062, 0.070, 0.090], 2, 1);
+
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  for (const c of state.chars){
+    const s = 0.55 * c.scale;
+    const m = M4.compose([c.pos[0], 0.004, c.pos[1]], [0, 0, 0], [s*1.25, 1, s*1.25]);
+    drawGeom(G_SHADOW, m, [0,0,0], 3, 0.5);
+  }
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+
+  for (const p of state.props) drawGeom(propGeom(p.type), propMatrix(p), hex2rgb(p.color), 0, 1);
+
+  for (const c of state.chars){
+    const W = boneWorld(c);
+    c._w = W;
+    const col = hex2rgb(c.color);
+    for (const b of SK){
+      const node = W.get(b.n);
+      drawGeom(boneGeom(b), node.m, rgbShade(col, b.shade || 1), 0, 1);
+      if (b.n === "head"){
+        drawGeom(G_EYE, M4.mul(node.m, M4.compose([ 0.040,0.118,0.096], [0,0,0], [1,1,1])), [0.07,0.07,0.09], 0, 1);
+        drawGeom(G_EYE, M4.mul(node.m, M4.compose([-0.040,0.118,0.096], [0,0,0], [1,1,1])), [0.07,0.07,0.09], 0, 1);
+      }
+    }
+  }
+
+  const sel = hideHandles ? null : selChar();
+  if (sel){
+    const W = sel._w || boneWorld(sel);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    for (const b of SK){
+      const on = b.n === state.joint;
+      const s = (on ? 0.030 : 0.019) * sel.scale;
+      drawGeom(G_HANDLE, M4.compose(W.get(b.n).pos, [0,0,0], [s,s,s]),
+        on ? [0.37, 0.92, 0.83] : [0.62, 0.66, 0.74], 1, on ? 1 : 0.42);
+    }
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+  }
+}
+/* ============================ A/B/C 标签层 ============================ */
+function rrPath(ctx, x, y, w, h, r){
+  r = Math.min(r, w/2, h/2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function labelVP(w, h){
+  const eye = camEye();
+  const view = M4.lookAt(eye, state.cam.target, [0,1,0]);
+  const fov = 2 * Math.atan(12 / state.cam.focal);
+  const proj = M4.perspective(fov, w / Math.max(1, h), 0.05, 400);
+  return M4.mul(proj, view);
+}
+function projectPoint(vp, p, w, h){
+  const x = vp[0]*p[0] + vp[4]*p[1] + vp[8]*p[2] + vp[12];
+  const y = vp[1]*p[0] + vp[5]*p[1] + vp[9]*p[2] + vp[13];
+  const z = vp[2]*p[0] + vp[6]*p[1] + vp[10]*p[2] + vp[14];
+  const ww = vp[3]*p[0] + vp[7]*p[1] + vp[11]*p[2] + vp[15];
+  if (ww <= 0.001 || z < -ww) return null;
+  return { x: (x/ww * 0.5 + 0.5) * w, y: (1 - (y/ww * 0.5 + 0.5)) * h };
+}
+const FONT = "system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif";
+
+function drawLabels(ctx, w, h){
+  if (!state.showLabels) return;
+  const vp = labelVP(w, h);
+  const s = h / 900;
+
+  state.chars.forEach((c, i) => {
+    const W = c._w || boneWorld(c);
+    const head = W.get("head").pos;
+    const pt = projectPoint(vp, head, w, h);
+    if (!pt) return;
+    const topPt = projectPoint(vp, [head[0], head[1] + 0.13 * c.scale, head[2]], w, h);
+    const headR = topPt ? Math.max(8, pt.y - topPt.y) : 38 * s;
+    const letter = String(c.label || "").trim() || String.fromCharCode(65 + (i % 26));
+    const r = Math.max(14, 21 * s);
+    const cy = pt.y - headR - r - 6 * s;
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,.55)";
+    ctx.shadowBlur = 10 * s;
+    ctx.beginPath();
+    ctx.arc(pt.x, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(10,14,20,.9)";
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = Math.max(2, 2.6 * s);
+    ctx.strokeStyle = "#5eead4";
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 " + Math.round(r * 1.02) + "px " + FONT;
+    ctx.fillText(letter, pt.x, cy + r * 0.05);
+
+    const name = c.name || "";
+    if (name){
+      const fs = Math.round(12 * s);
+      ctx.font = "500 " + fs + "px " + FONT;
+      const tw = ctx.measureText(name).width;
+      const pw = tw + fs * 1.1, ph = fs * 1.6;
+      const py = cy - r - 5 * s - ph;
+      rrPath(ctx, pt.x - pw/2, py, pw, ph, ph * 0.5);
+      ctx.fillStyle = "rgba(10,14,20,.66)";
+      ctx.fill();
+      ctx.fillStyle = "#cfd9e8";
+      ctx.fillText(name, pt.x, py + ph/2 + 0.5*s);
+    }
+    ctx.restore();
+  });
+
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const p of state.props){
+    const pt = projectPoint(vp, [p.pos[0], p.pos[1] + p.size[1]/2 + 0.06, p.pos[2]], w, h);
+    if (!pt) continue;
+    const text = String(p.name || (PROP_TYPES[p.type] ? L(PROP_TYPES[p.type].name) : "") || "").trim();
+    if (!text) continue;
+    const fs = Math.round(14 * s);
+    ctx.font = "600 " + fs + "px " + FONT;
+    const tw = ctx.measureText(text).width;
+    const padX = fs * 0.72, ph = fs * 1.72;
+    ctx.shadowColor = "rgba(0,0,0,.5)";
+    ctx.shadowBlur = 8 * s;
+    rrPath(ctx, pt.x - tw/2 - padX, pt.y - ph/2, tw + padX*2, ph, ph*0.42);
+    ctx.fillStyle = "rgba(10,14,20,.8)";
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = Math.max(1, 1.4 * s);
+    ctx.strokeStyle = "rgba(255,255,255,.3)";
+    ctx.stroke();
+    ctx.fillStyle = "#eaf1fb";
+    ctx.fillText(text, pt.x, pt.y + 0.5*s);
+  }
+  ctx.restore();
+}
+
+let lastLoopT = performance.now();
+function loop(){
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  const dt = Math.min(0.12, (now - lastLoopT) / 1000);
+  lastLoopT = now;
+  if (state.anim && state.playing){
+    state.time += dt * (state.speed || 1);
+    const dur = state.anim.duration;
+    if (state.time >= dur){
+      if (state.anim.loop && dur > 0) state.time = state.time % dur;
+      else { state.time = dur; state.playing = false; }
+    }
+    applyAnimFrame(state.time);
+    updateTimeline();
+  }
+  resize();
+  const recording = isRecording();
+  renderFrame(recording);
+  lctx.clearRect(0, 0, labelCanvas.width, labelCanvas.height);
+  drawLabels(lctx, labelCanvas.width, labelCanvas.height);
+  /* 录像时使用无关节点的干净画面，停止后自动恢复编辑显示。 */
+  if (recording) captureRecordingFrame();
+}
+
+/* ============================ small helpers ============================ */
+const vnorm = v => { const l = Math.hypot(v[0],v[1],v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+const vcross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+let toastTimer = 0;
+function toast(msg){
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("on"), 1500);
+}
+
+/* ============================ history ============================ */
+function snapshot(){
+  return JSON.stringify({ chars: state.chars, props: state.props, cam: state.cam,
+    anim: state.anim, time: state.time },
+    (k, v) => (k && k[0] === "_") ? undefined : v);
+}
+function pushHistory(){
+  state.history.push(snapshot());
+  if (state.history.length > 80) state.history.shift();
+}
+function undo(){
+  const s = state.history.pop();
+  if (!s){ toast(t("noUndo")); return; }
+  restoreData(JSON.parse(s), true);
+  toast(t("undone"));
+}
+
+/* ============================ selection / lists ============================ */
+function setSel(sel){
+  state.sel = sel;
+  if (sel && sel.kind === "char" && !SKMAP[state.joint]) state.joint = "upperArmL";
+  renderSceneList();
+  renderInspector();
+}
+function removeObj(o){
+  if (o.kind === "char") state.chars = state.chars.filter(c => c.id !== o.id);
+  else state.props = state.props.filter(p => p.id !== o.id);
+  if (state.sel && state.sel.id === o.id) state.sel = null;
+  renderSceneList();
+  renderInspector();
+}
+function renderSceneList(){
+  const box = $("#sceneList");
+  box.innerHTML = "";
+  const items = [...state.chars, ...state.props];
+  $("#sceneCount").textContent = items.length ? items.length + " " + t("items") : "";
+  if (!items.length){ box.innerHTML = '<div class="empty">' + t("sceneEmpty") + '</div>'; return; }
+  items.forEach(o => {
+    const row = document.createElement("div");
+    row.className = "rowItem" + (state.sel && state.sel.id === o.id ? " sel" : "");
+    const dot = document.createElement("i");
+    dot.className = "dot"; dot.style.background = o.color;
+    const nm = document.createElement("div");
+    nm.className = "nm"; nm.textContent = o.name;
+    const x = document.createElement("button");
+    x.className = "x"; x.textContent = "×"; x.title = t("delTip");
+    x.onclick = ev => { ev.stopPropagation(); pushHistory(); removeObj(o); };
+    row.append(dot, nm, x);
+    row.onclick = () => setSel({ kind:o.kind, id:o.id });
+    box.appendChild(row);
+  });
+}
+
+/* ============================ inspector ============================ */
+const inspector = $("#inspector");
+function renderInspector(){
+  const c = selChar(), p = selProp();
+  if (!c && !p){
+    inspector.innerHTML =
+      '<div class="ptitle">' + t("checker") + '</div>' +
+      '<div class="empty">' + t("empty") + '</div>';
+    return;
+  }
+  if (c) renderCharInspector(c);
+  else renderPropInspector(p);
+}
+
+function jointChipsHTML(){
+  return JOINT_GROUPS.map(([g, list]) =>
+    '<div style="grid-column:1/-1;font-size:10px;letter-spacing:.1em;color:#6f788a;margin:5px 0 1px">' + L(g) + '</div>' +
+    list.map(n => '<button data-joint="' + n + '"' + (state.joint === n ? ' class="on"' : '') + '>' +
+      L(SKMAP[n].label) + '</button>').join("")
+  ).join("");
+}
+
+function renderCharInspector(c){
+  const e = c.pose[state.joint] || { x:0, y:0, z:0 };
+  inspector.innerHTML =
+    '<div class="ptitle">' + t("charTitle") + ' <span>' + c.name + '</span></div>' +
+    '<input type="text" id="cName" value="' + String(c.name).replace(/"/g, "&quot;") + '">' +
+    '<div class="row wide" style="margin-top:8px"><label>' + t("tag") + '</label><input type="text" id="cLabel" maxlength="4" placeholder="' + t("tagPh") + '" value="' + String(c.label || "").replace(/"/g, "&quot;") + '"></div>' +
+    '<div class="sec">' +
+      '<div class="row wide"><label>' + t("color") + '</label><input type="color" id="cColor" value="' + c.color + '"></div>' +
+      '<div class="row"><label>' + t("height") + '</label><input id="cScale" type="range" min="70" max="130" value="' + Math.round(c.scale*100) + '"><output id="cScaleOut">' + c.scale.toFixed(2) + 'x</output></div>' +
+      '<div class="row"><label>' + t("posX") + '</label><input id="cX" type="range" min="-600" max="600" value="' + Math.round(c.pos[0]*100) + '"><output id="cXOut">' + c.pos[0].toFixed(2) + '</output></div>' +
+      '<div class="row"><label>' + t("posZ") + '</label><input id="cZ" type="range" min="-600" max="600" value="' + Math.round(c.pos[1]*100) + '"><output id="cZOut">' + c.pos[1].toFixed(2) + '</output></div>' +
+      '<div class="row"><label>' + t("facing") + '</label><input id="cRot" type="range" min="-180" max="180" value="' + Math.round(c.rotY) + '"><output id="cRotOut">' + Math.round(c.rotY) + '°</output></div>' +
+    '</div>' +
+    '<div class="sec">' +
+      '<h4>' + t("joint") + ' · ' + L(SKMAP[state.joint].label) + '</h4>' +
+      '<div class="joints" id="jointChips">' + jointChipsHTML() + '</div>' +
+      '<div class="row"><label>' + t("rotX") + '</label><input id="jx" type="range" min="-180" max="180" value="' + Math.round(e.x) + '"><output id="jxOut">' + Math.round(e.x) + '°</output></div>' +
+      '<div class="row"><label>' + t("rotY") + '</label><input id="jy" type="range" min="-180" max="180" value="' + Math.round(e.y) + '"><output id="jyOut">' + Math.round(e.y) + '°</output></div>' +
+      '<div class="row"><label>' + t("rotZ") + '</label><input id="jz" type="range" min="-180" max="180" value="' + Math.round(e.z) + '"><output id="jzOut">' + Math.round(e.z) + '°</output></div>' +
+      '<div class="btnrow"><button id="jReset">' + t("resetJoint") + '</button><button id="jSnap">' + t("snap") + '</button><button id="jMirror">' + t("mirror") + '</button></div>' +
+    '</div>' +
+    '<div class="btnrow sticky"><button id="dupe">' + t("dupe") + '</button><button id="del" class="danger">' + t("del") + '</button></div>';
+
+  $("#cName").addEventListener("input", ev => { c.name = ev.target.value; renderSceneList(); });
+  $("#cLabel").addEventListener("input", ev => { c.label = ev.target.value; renderSceneList(); });
+  $("#cColor").addEventListener("input", ev => { c.color = ev.target.value; renderSceneList(); });
+  $("#cScale").addEventListener("pointerdown", pushHistory);
+  $("#cScale").addEventListener("input", ev => {
+    c.scale = (+ev.target.value) / 100;
+    $("#cScaleOut").textContent = c.scale.toFixed(2) + "x";
+  });
+  const posBind = (id, out, idx) => {
+    const el = $(id);
+    el.addEventListener("pointerdown", pushHistory);
+    el.addEventListener("input", ev => {
+      const v = (+ev.target.value) / 100;
+      c.pos[idx] = v;
+      $(out).textContent = v.toFixed(2);
+    });
+  };
+  posBind("#cX", "#cXOut", 0);
+  posBind("#cZ", "#cZOut", 1);
+  $("#cRot").addEventListener("pointerdown", pushHistory);
+  $("#cRot").addEventListener("input", ev => {
+    c.rotY = +ev.target.value;
+    $("#cRotOut").textContent = c.rotY + "°";
+  });
+
+  $("#jointChips").addEventListener("click", ev => {
+    const btn = ev.target.closest("button[data-joint]");
+    if (!btn) return;
+    state.joint = btn.dataset.joint;
+    renderInspector();
+  });
+
+  ["x","y","z"].forEach(ax => {
+    const el = $("#j" + ax);
+    el.addEventListener("pointerdown", pushHistory);
+    el.addEventListener("input", ev => {
+      c.pose[state.joint][ax] = +ev.target.value;
+      $("#j" + ax + "Out").textContent = ev.target.value + "°";
+    });
+  });
+
+  $("#jReset").onclick = () => {
+    pushHistory();
+    c.pose[state.joint] = { x:0, y:0, z:0 };
+    renderInspector();
+  };
+  $("#jSnap").onclick = () => {
+    pushHistory();
+    snapToGround(c);
+    renderInspector();
+    toast(t("snapped"));
+  };
+  $("#jMirror").onclick = () => {
+    pushHistory();
+    mirrorPose(c);
+    renderInspector();
+    toast(t("mirrored"));
+  };
+  $("#dupe").onclick = () => {
+    pushHistory();
+    const copy = JSON.parse(JSON.stringify(c));
+    copy.id = "c" + (idSeq++);
+    copy.name = c.name + t("copySuffix");
+    copy.pos = [c.pos[0] + 0.6, c.pos[1]];
+    delete copy._w;
+    state.chars.push(copy);
+    setSel({ kind:"char", id:copy.id });
+    renderSceneList();
+  };
+  $("#del").onclick = () => { pushHistory(); removeObj(c); };
+}
+
+function renderPropInspector(p){
+  inspector.innerHTML =
+    '<div class="ptitle">' + t("propTitle") + ' <span>' + L(PROP_TYPES[p.type].name) + '</span></div>' +
+    '<input type="text" id="pName" value="' + String(p.name).replace(/"/g, "&quot;") + '">' +
+    '<div style="font-size:11px;color:#6f788a;margin:6px 0 0">' + t("propHint") + '</div>' +
+    '<div class="sec">' +
+      '<div class="row wide"><label>' + t("color") + '</label><input type="color" id="pColor" value="' + p.color + '"></div>' +
+      '<div class="row"><label>' + t("posX") + '</label><input id="pX" type="range" min="-800" max="800" value="' + Math.round(p.pos[0]*100) + '"><output id="pXOut">' + p.pos[0].toFixed(2) + '</output></div>' +
+      '<div class="row"><label>' + t("posY") + '</label><input id="pY" type="range" min="0" max="600" value="' + Math.round(p.pos[1]*100) + '"><output id="pYOut">' + p.pos[1].toFixed(2) + '</output></div>' +
+      '<div class="row"><label>' + t("posZ") + '</label><input id="pZ" type="range" min="-800" max="800" value="' + Math.round(p.pos[2]*100) + '"><output id="pZOut">' + p.pos[2].toFixed(2) + '</output></div>' +
+      '<div class="row"><label>' + t("rotY") + '</label><input id="pRot" type="range" min="-180" max="180" value="' + Math.round(p.rotY) + '"><output id="pRotOut">' + Math.round(p.rotY) + '°</output></div>' +
+    '</div>' +
+    '<div class="sec"><h4>' + t("size") + '</h4>' +
+      '<div class="row"><label>' + t("w") + '</label><input id="pSX" type="range" min="10" max="600" value="' + Math.round(p.size[0]*100) + '"><output id="pSXOut">' + p.size[0].toFixed(2) + '</output></div>' +
+      '<div class="row"><label>' + t("h") + '</label><input id="pSY" type="range" min="10" max="600" value="' + Math.round(p.size[1]*100) + '"><output id="pSYOut">' + p.size[1].toFixed(2) + '</output></div>' +
+      '<div class="row"><label>' + t("d") + '</label><input id="pSZ" type="range" min="10" max="600" value="' + Math.round(p.size[2]*100) + '"><output id="pSZOut">' + p.size[2].toFixed(2) + '</output></div>' +
+    '</div>' +
+    '<div class="btnrow sticky"><button id="del" class="danger">' + t("delProp") + '</button></div>';
+
+  $("#pName").addEventListener("input", ev => { p.name = ev.target.value; renderSceneList(); });
+  $("#pColor").addEventListener("input", ev => { p.color = ev.target.value; renderSceneList(); });
+  const bind = (id, out) => {
+    const el = $(id);
+    el.addEventListener("pointerdown", pushHistory);
+    el.addEventListener("input", ev => { $(out).textContent = ((+ev.target.value) / 100).toFixed(2); });
+  };
+  bind("#pX", "#pXOut"); bind("#pY", "#pYOut"); bind("#pZ", "#pZOut");
+  bind("#pSX", "#pSXOut"); bind("#pSY", "#pSYOut"); bind("#pSZ", "#pSZOut");
+  $("#pX").addEventListener("input", ev => p.pos[0] = (+ev.target.value) / 100);
+  $("#pY").addEventListener("input", ev => p.pos[1] = (+ev.target.value) / 100);
+  $("#pZ").addEventListener("input", ev => p.pos[2] = (+ev.target.value) / 100);
+  $("#pSX").addEventListener("input", ev => p.size[0] = (+ev.target.value) / 100);
+  $("#pSY").addEventListener("input", ev => p.size[1] = (+ev.target.value) / 100);
+  $("#pSZ").addEventListener("input", ev => p.size[2] = (+ev.target.value) / 100);
+  $("#pRot").addEventListener("pointerdown", pushHistory);
+  $("#pRot").addEventListener("input", ev => {
+    p.rotY = +ev.target.value;
+    $("#pRotOut").textContent = p.rotY + "°";
+  });
+  $("#del").onclick = () => { pushHistory(); removeObj(p); };
+}
+
+function syncJointUI(){
+  const c = selChar();
+  if (!c) return;
+  const e = c.pose[state.joint];
+  if (!e) return;
+  ["x","y","z"].forEach(ax => {
+    const el = document.getElementById("j" + ax);
+    if (el){
+      el.value = Math.round(e[ax]);
+      const out = document.getElementById("j" + ax + "Out");
+      if (out) out.textContent = Math.round(e[ax]) + "°";
+    }
+  });
+}
+
+function mirrorPose(c){
+  const pairs = [["upperArmL","upperArmR"],["forearmL","forearmR"],["handL","handR"],
+                 ["thighL","thighR"],["shinL","shinR"],["footL","footR"]];
+  const mir = v => ({ x:v.x, y:-v.y, z:-v.z });
+  for (const [l, r] of pairs){
+    const a = c.pose[l], b = c.pose[r];
+    c.pose[l] = mir(b);
+    c.pose[r] = mir(a);
+  }
+  for (const n of ["hips","spine","chest","neck","head"]) c.pose[n] = mir(c.pose[n]);
+}
+
+/* ============================ camera ui ============================ */
+function syncCamUI(){
+  const c = state.cam;
+  $("#focal").value = c.focal;
+  $("#focalOut").textContent = c.focal;
+  $("#dist").value = Math.round(c.dist * 10);
+  $("#distOut").textContent = c.dist.toFixed(1) + "m";
+  $("#pitch").value = Math.round(c.pitch);
+  $("#pitchOut").textContent = Math.round(c.pitch) + "°";
+  $("#camInfo").textContent = c.focal + "mm · " + c.dist.toFixed(1) + "m";
+}
+$("#focal").addEventListener("input", e => { state.cam.focal = +e.target.value; syncCamUI(); });
+$("#dist").addEventListener("input", e => { state.cam.dist = (+e.target.value) / 10; syncCamUI(); });
+$("#pitch").addEventListener("input", e => { state.cam.pitch = +e.target.value; syncCamUI(); });
+
+const CAM_PRESETS = {
+  front: { yaw:0.0,  pitch:0.06, dist:4.2, focal:50 },
+  three: { yaw:0.62, pitch:0.13, dist:4.3, focal:40 },
+  side:  { yaw:1.57, pitch:0.05, dist:4.4, focal:50 },
+  top:   { yaw:0.55, pitch:0.95, dist:4.6, focal:40 },
+  low:   { yaw:0.50, pitch:-0.18, dist:3.8, focal:35 }
+};
+$("#camPresets").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-cam]");
+  if (!b) return;
+  const p = CAM_PRESETS[b.dataset.cam];
+  state.cam.yaw = p.yaw;
+  state.cam.pitch = p.pitch * 180 / Math.PI;
+  state.cam.dist = p.dist;
+  state.cam.focal = p.focal;
+  syncCamUI();
+});
+
+/* ============================ joint dragging ============================ */
+/* 普通拖动 = 屏幕平面内旋转（像转球）；Shift+拖动 = 绕世界竖轴转（转身/扭头） */
+function rotateJoint(c, bone, dx, dy, shift){
+  const W = boneWorld(c);
+  const node = W.get(bone);
+  const b = SKMAP[bone];
+  const eye = camEye();
+  const fwd = vnorm([state.cam.target[0]-eye[0], state.cam.target[1]-eye[1], state.cam.target[2]-eye[2]]);
+  const right = vnorm(vcross(fwd, [0,1,0]));
+  let delta;
+  if (shift) delta = qAxis([0,1,0], dx * 0.008);
+  else delta = qMul(qAxis(fwd, dx * 0.008), qAxis(right, -dy * 0.008));
+  const worldQ = qNormalize(qMul(delta, node.quat));
+  const parentQ = b.p ? W.get(b.p).quat : qAxis([0,1,0], c.rotY * DEG);
+  const localQ = qNormalize(qMul(qConj(parentQ), worldQ));
+  const e = eulerFromMat3(mat3FromQuat(localQ));
+  c.pose[bone] = { x:e[0], y:e[1], z:e[2] };
+  syncJointUI();
+}
+
+/* ============================ pointer ============================ */
+let dragState = null;
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+canvas.addEventListener("pointerdown", e => {
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  if (e.button === 0 && !e.altKey){
+    const hit = pickAt(e.clientX, e.clientY);
+    if (hit && hit.type === "joint"){
+      pushHistory();
+      if (state.anim && state.playing){ state.playing = false; updateTimeline(); }
+      state.joint = hit.bone;
+      setSel({ kind:"char", id:hit.id });
+      dragState = { mode:"joint", id:hit.id, bone:hit.bone, x:e.clientX, y:e.clientY, moved:0 };
+      canvas.classList.add("grabbing");
+      return;
+    }
+    dragState = { mode:"orbit", x:e.clientX, y:e.clientY, moved:0 };
+  } else {
+    dragState = { mode:"pan", x:e.clientX, y:e.clientY, moved:0 };
+  }
+  canvas.classList.add("grabbing");
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!dragState) return;
+  const dx = e.clientX - dragState.x;
+  const dy = e.clientY - dragState.y;
+  dragState.x = e.clientX;
+  dragState.y = e.clientY;
+  dragState.moved += Math.abs(dx) + Math.abs(dy);
+  if (dragState.mode === "orbit"){
+    state.cam.yaw -= dx * 0.0075;
+    state.cam.pitch = clamp(state.cam.pitch + dy * 0.22, -40, 82);
+    syncCamUI();
+  } else if (dragState.mode === "pan"){
+    const V = viewProj();
+    const right = [V.view[0], V.view[4], V.view[8]];
+    const up = [V.view[1], V.view[5], V.view[9]];
+    const k = state.cam.dist * 0.0016;
+    state.cam.target[0] += (-right[0]*dx + up[0]*dy) * k;
+    state.cam.target[1] += (-right[1]*dx + up[1]*dy) * k;
+    state.cam.target[2] += (-right[2]*dx + up[2]*dy) * k;
+    syncCamUI();
+  } else if (dragState.mode === "joint"){
+    const c = findChar(dragState.id);
+    if (c) rotateJoint(c, dragState.bone, dx, dy, e.shiftKey);
+  }
+});
+
+canvas.addEventListener("pointerup", e => {
+  if (dragState && dragState.mode === "orbit" && dragState.moved < 6){
+    const hit = pickAt(e.clientX, e.clientY);
+    if (hit) setSel({ kind: hit.type === "prop" ? "prop" : "char", id: hit.id });
+    else setSel(null);
+  }
+  dragState = null;
+  canvas.classList.remove("grabbing");
+});
+
+canvas.addEventListener("dblclick", e => {
+  const hit = pickAt(e.clientX, e.clientY);
+  if (hit && hit.type === "joint"){
+    const c = findChar(hit.id);
+    if (!c) return;
+    pushHistory();
+    state.joint = hit.bone;
+    c.pose[hit.bone] = { x:0, y:0, z:0 };
+    setSel({ kind:"char", id:c.id });
+    toast(t("jointReset") + L(SKMAP[hit.bone].label));
+  }
+});
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  state.cam.dist = clamp(state.cam.dist * Math.exp(e.deltaY * 0.0011), 0.7, 26);
+  syncCamUI();
+}, { passive:false });
+
+/* ============================ 连续动作 / motion ============================ */
+function poseZero(){ const p = {}; SK.forEach(b => p[b.n] = { x:0, y:0, z:0 }); return p; }
+function normPose(src){
+  const p = poseZero();
+  if (!src) return p;
+  for (const n in p){
+    const v = src[n];
+    if (!v) continue;
+    if (Array.isArray(v)) p[n] = { x:+v[0]||0, y:+v[1]||0, z:+v[2]||0 };
+    else p[n] = { x:+v.x||0, y:+v.y||0, z:+v.z||0 };
+  }
+  return p;
+}
+function normFrames(item, fps){
+  let arr = null;
+  if (Array.isArray(item)) arr = item;
+  else if (item && Array.isArray(item.keys)) arr = item.keys;
+  else if (item && Array.isArray(item.frames)) arr = item.frames;
+  if (!arr || !arr.length) return [];
+  const out = [];
+  arr.forEach((f, i) => {
+    if (!f || typeof f !== "object") return;
+    const rawT = (f.t !== undefined) ? f.t : (f.time !== undefined ? f.time : (f.frame !== undefined ? f.frame / fps : i / fps));
+    out.push({
+      t: Math.max(0, +rawT || 0),
+      pose: normPose(f.pose || f.bones || f),
+      rootY: (f.rootY !== undefined) ? +f.rootY : null,
+      pos: Array.isArray(f.pos) ? [+f.pos[0]||0, +f.pos[1]||0] : null,
+      rotY: (f.rotY !== undefined) ? +f.rotY : null
+    });
+  });
+  out.sort((a, b) => a.t - b.t);
+  let y = null, pos = null, rot = null;
+  for (const fr of out){
+    if (fr.rootY === null) fr.rootY = (y === null) ? DEFAULT_ROOT_Y : y; else y = fr.rootY;
+    if (fr.pos === null) fr.pos = pos ? pos.slice() : [0,0]; else pos = fr.pos;
+    if (fr.rotY === null) fr.rotY = (rot === null) ? 0 : rot; else rot = fr.rotY;
+  }
+  return out;
+}
+function parseMotion(data){
+  const fps = +data.fps || 24;
+  const raw = data.motion || data.motions || data.tracks || data.animation || data.keyframes || null;
+  if (!raw) return null;
+  const entries = [];
+  if (Array.isArray(raw)) entries.push(["__first__", raw]);
+  else if (typeof raw === "object") for (const k in raw) entries.push([k, raw[k]]);
+  const tracks = {};
+  let dur = 0;
+  for (const [key, item] of entries){
+    const frames = normFrames(item, fps);
+    if (!frames.length) continue;
+    tracks[key] = frames;
+    dur = Math.max(dur, frames[frames.length - 1].t);
+  }
+  if (!Object.keys(tracks).length) return null;
+  return {
+    fps,
+    loop: data.loop !== false,
+    duration: Math.max(+data.duration || 0, dur) || 1,
+    tracks
+  };
+}
+function mapTracks(anim){
+  if (!anim) return anim;
+  const out = {};
+  for (const key in anim.tracks){
+    let target = null;
+    if (findChar(key)) target = key;
+    else if (/^\d+$/.test(key)){ const c = state.chars[+key]; if (c) target = c.id; }
+    else if (key === "__first__" || key === "default"){ if (state.chars[0]) target = state.chars[0].id; }
+    else { const c = state.chars.find(c => c.name === key); if (c) target = c.id; }
+    if (target) out[target] = anim.tracks[key];
+  }
+  anim.tracks = out;
+  return anim;
+}
+const angleLerp = (a, b, u) => a + (((b - a + 540) % 360) - 180) * u;
+function lerpFrame(a, b, u){
+  const pose = {};
+  SK.forEach(bone => {
+    const A = a.pose[bone.n] || ZERO3, B = b.pose[bone.n] || ZERO3;
+    pose[bone.n] = { x: angleLerp(A.x,B.x,u), y: angleLerp(A.y,B.y,u), z: angleLerp(A.z,B.z,u) };
+  });
+  return {
+    pose,
+    rootY: a.rootY + (b.rootY - a.rootY) * u,
+    pos: [a.pos[0] + (b.pos[0]-a.pos[0]) * u, a.pos[1] + (b.pos[1]-a.pos[1]) * u],
+    rotY: angleLerp(a.rotY, b.rotY, u)
+  };
+}
+function sampleTrack(frames, t){
+  if (t <= frames[0].t) return frames[0];
+  const last = frames[frames.length - 1];
+  if (t >= last.t) return last;
+  let i = 0;
+  while (i < frames.length - 1 && frames[i+1].t <= t) i++;
+  const a = frames[i], b = frames[i+1];
+  const span = b.t - a.t;
+  return lerpFrame(a, b, span <= 1e-6 ? 0 : (t - a.t) / span);
+}
+function applyAnimFrame(t){
+  if (!state.anim) return;
+  for (const c of state.chars){
+    const frames = state.anim.tracks[c.id];
+    if (!frames || !frames.length) continue;
+    const fr = sampleTrack(frames, t);
+    const p = {};
+    for (const n in fr.pose) p[n] = { x: fr.pose[n].x, y: fr.pose[n].y, z: fr.pose[n].z };
+    c.pose = p;
+    c.rootY = fr.rootY;
+    c.pos = fr.pos.slice();
+    c.rotY = fr.rotY;
+  }
+  syncJointUI();
+}
+function updateTimeline(){
+  const d = state.anim ? state.anim.duration : 0;
+  $("#tlCur").textContent = state.time.toFixed(2);
+  $("#tlDur").textContent = " / " + d.toFixed(2) + "s";
+  const seek = $("#tlSeek");
+  if (document.activeElement !== seek) seek.value = state.time;
+  $("#tlPlay").textContent = state.playing ? "❚❚" : "▶";
+  $("#tlPlay").classList.toggle("on", state.playing);
+}
+function syncAnimUI(){
+  const a = state.anim;
+  $("#timeline").classList.toggle("none", !a);
+  $("#tlSeek").disabled = !a;
+  $("#tlPlay").disabled = !a;
+  $("#tlSeek").max = a ? a.duration : 1;
+  $("#tlLoop").classList.toggle("on", !a || a.loop);
+  updateTimeline();
+}
+function setAnim(anim){
+  state.anim = anim || null;
+  state.time = 0;
+  state.playing = !!anim;
+  syncAnimUI();
+  if (anim) applyAnimFrame(0);
+}
+function loadAnimData(data){
+  pushHistory();
+  if (Array.isArray(data.chars) || Array.isArray(data.props)){
+    restoreData({ chars: data.chars, props: data.props, cam: data.cam }, false);
+  }
+  const anim = parseMotion(data);
+  if (anim){
+    mapTracks(anim);
+    setAnim(anim);
+    toast(t("animLoaded") + " · " + Object.keys(anim.tracks).length + " · " + anim.duration.toFixed(1) + "s");
+  } else {
+    setAnim(null);
+    if (!Array.isArray(data.chars)) toast(t("animNone"));
+  }
+}
+function buildDemoAnim(){
+  const c = selChar() || state.chars[0];
+  if (!c) return null;
+  const tA = { pose:{}, rootY: DEFAULT_ROOT_Y, pos:[0,0], rotY:0, scale:1 };
+  applyPoseTo(tA, "walk");
+  const tB = { pose: JSON.parse(JSON.stringify(tA.pose)), rootY: tA.rootY, pos:[0,0], rotY:0, scale:1 };
+  mirrorPose(tB);
+  snapToGround(tB);
+  const mk = (t, src) => ({
+    t,
+    pose: JSON.parse(JSON.stringify(src.pose)),
+    rootY: src.rootY,
+    pos: [0, 0],
+    rotY: 0
+  });
+  return {
+    fps: 24, loop: true, duration: 1,
+    tracks: { [c.id]: [mk(0, tA), mk(0.5, tB), mk(1, tA)] }
+  };
+}
+
+$("#tlPlay").onclick = () => {
+  if (!state.anim) return;
+  state.playing = !state.playing;
+  if (state.playing && state.time >= state.anim.duration - 0.001) state.time = 0;
+  updateTimeline();
+};
+$("#tlSeek").addEventListener("input", ev => {
+  if (!state.anim) return;
+  state.playing = false;
+  state.time = clamp(+ev.target.value, 0, state.anim.duration);
+  applyAnimFrame(state.time);
+  updateTimeline();
+});
+$("#tlSpeed").addEventListener("change", ev => { state.speed = +ev.target.value || 1; });
+$("#tlLoop").onclick = () => {
+  if (!state.anim) return;
+  state.anim.loop = !state.anim.loop;
+  $("#tlLoop").classList.toggle("on", state.anim.loop);
+};
+$("#tlImport").onclick = () => $("#animFile").click();
+$("#animFile").addEventListener("change", ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try { loadAnimData(JSON.parse(r.result)); }
+    catch (err){ toast(t("loadFail")); }
+  };
+  r.readAsText(f);
+  ev.target.value = "";
+});
+$("#tlDemo").onclick = () => {
+  const anim = buildDemoAnim();
+  if (!anim){ toast(t("needChar")); return; }
+  pushHistory();
+  setAnim(anim);
+  toast(t("animDemo"));
+};
+
+/* ============================ menus & actions ============================ */
+document.querySelectorAll(".menu > button").forEach(btn => {
+  btn.addEventListener("click", ev => {
+    ev.stopPropagation();
+    const m = btn.parentElement;
+    const wasOpen = m.classList.contains("open");
+    document.querySelectorAll(".menu").forEach(x => x.classList.remove("open"));
+    if (!wasOpen) m.classList.add("open");
+  });
+});
+document.addEventListener("click", () => document.querySelectorAll(".menu").forEach(x => x.classList.remove("open")));
+
+const poseList = $("#poseList");
+const propList = $("#propList");
+
+function buildPropMenu(){
+  propList.innerHTML = "";
+  Object.keys(PROP_TYPES).forEach(k => {
+    const b = document.createElement("button");
+    b.dataset.prop = k;
+    b.textContent = L(PROP_TYPES[k].name);
+    propList.appendChild(b);
+  });
+}
+function buildPoseMenu(){
+  poseList.innerHTML = "";
+  Object.keys(POSES).forEach(k => {
+    const b = document.createElement("button");
+    b.textContent = L(POSES[k].name);
+    b.onclick = () => applyPose(k);
+    poseList.appendChild(b);
+    if (k === "idle"){ const s = document.createElement("div"); s.className = "sep"; poseList.appendChild(s); }
+  });
+}
+buildPropMenu();
+buildPoseMenu();
+
+function applyPose(key){
+  let c = selChar();
+  if (!c) c = state.chars[state.chars.length - 1];
+  if (!c){ toast(t("needChar")); return; }
+  pushHistory();
+  applyPoseTo(c, key);
+  if (!state.sel || state.sel.id !== c.id) setSel({ kind:"char", id:c.id });
+  else renderInspector();
+  toast(t("poseLabel") + L(POSES[key].name));
+}
+
+$("#addChar").onclick = () => {
+  pushHistory();
+  const c = makeChar("idle");
+  const n = state.chars.length;
+  c.pos = [n * 0.75 - Math.floor(n/3) * 2.25, 0.45 * Math.floor(n/3)];
+  c.name = autoCharName(n + 1);
+  state.chars.push(c);
+  setSel({ kind:"char", id:c.id });
+  toast(t("addedChar"));
+};
+$("#propList").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-prop]");
+  if (!b) return;
+  pushHistory();
+  const p = makeProp(b.dataset.prop);
+  const n = state.props.length;
+  p.pos = [state.cam.target[0] + 1.3 + (n % 3) * 0.45, p.size[1]/2, state.cam.target[2] + 0.5 + Math.floor(n/3) * 0.5];
+  state.props.push(p);
+  setSel({ kind:"prop", id:p.id });
+});
+$("#undo").onclick = undo;
+
+function syncLabelBtn(){ $("#labelToggle").classList.toggle("on", state.showLabels); }
+$("#labelToggle").onclick = () => { state.showLabels = !state.showLabels; syncLabelBtn(); };
+
+/* ---------- 语言切换 / language switch ---------- */
+function applyI18n(){
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.getAttribute("data-i18n")); });
+  document.querySelectorAll("[data-i18n-html]").forEach(el => { el.innerHTML = t(el.getAttribute("data-i18n-html")); });
+  document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.getAttribute("data-i18n-title")); });
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : (lang === "en" ? "en" : "zh-CN");
+  document.documentElement.classList.toggle("lang-bi", lang === "bi");
+  document.querySelectorAll("#langSw button").forEach(b => b.classList.toggle("on", b.dataset.lang === lang));
+  updateRecordUI();
+}
+function retranslateAutoNames(){
+  state.chars.forEach((c, i) => {
+    if (AUTO_NAME_RE.test(c.name)) c.name = autoCharName(i + 1);
+  });
+  state.props.forEach(p => {
+    const T = PROP_TYPES[p.type];
+    if (T && (p.name === T.name.zh || p.name === T.name.en || p.name === L(T.name))) p.name = L(T.name);
+  });
+}
+function setLang(next){
+  if (next !== "zh" && next !== "en" && next !== "bi") return;
+  lang = next;
+  try { localStorage.setItem("posestudio.mode", lang); } catch (e) {}
+  applyI18n();
+  retranslateAutoNames();
+  buildPropMenu();
+  buildPoseMenu();
+  renderSceneList();
+  renderInspector();
+  syncCamUI();
+}
+$("#langSw").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-lang]");
+  if (b) setLang(b.dataset.lang);
+});
+
+/* ============================ screenshot / save / load ============================ */
+function stamp(){
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+function download(blob, name){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* ============================ MP4 recording ============================ */
+const RECORD_FPS = 30;
+const recordCanvas = document.createElement("canvas");
+const recordCtx = recordCanvas.getContext("2d", { alpha:false });
+let mediaRecorder = null;
+let recordStream = null;
+let recordChunks = [];
+let recordMime = "";
+let recordStartedAt = 0;
+let recordClock = 0;
+let recordFinalizing = false;
+let recordHadError = false;
+
+function isRecording(){
+  return !!mediaRecorder && mediaRecorder.state === "recording";
+}
+function updateRecordUI(){
+  const b = $("#record");
+  if (!b) return;
+  const active = isRecording();
+  b.classList.toggle("recording", active);
+  b.disabled = recordFinalizing;
+  if (recordFinalizing) b.textContent = t("recordStopping");
+  else if (active) b.textContent = t("recordStop") + " " + ((performance.now() - recordStartedAt) / 1000).toFixed(1) + "s";
+  else b.textContent = t("record");
+}
+function getMp4Mime(){
+  if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== "function") return "";
+  const candidates = [
+    'video/mp4;codecs="avc1.42E01E"',
+    "video/mp4;codecs=avc1",
+    "video/mp4;codecs=h264",
+    "video/mp4"
+  ];
+  for (const type of candidates){
+    try { if (MediaRecorder.isTypeSupported(type)) return type; } catch (err) {}
+  }
+  return "";
+}
+function captureRecordingFrame(){
+  if (!recordCtx || !recordCanvas.width || !recordCanvas.height) return;
+  const w = recordCanvas.width, h = recordCanvas.height;
+  recordCtx.drawImage(canvas, 0, 0, w, h);
+  if (state.showLabels) recordCtx.drawImage(labelCanvas, 0, 0, w, h);
+}
+function stopRecordStream(){
+  if (recordStream) recordStream.getTracks().forEach(track => track.stop());
+  recordStream = null;
+}
+function startRecording(){
+  if (!recordCtx || typeof recordCanvas.captureStream !== "function"){
+    toast(t("recordUnsupported"));
+    return;
+  }
+  const mime = getMp4Mime();
+  if (!mime){
+    toast(t("recordUnsupported"));
+    return;
+  }
+  try {
+    resize();
+    /* H.264 偏好偶数尺寸；限制最长边为 1920，避免高分屏编码压力过大。 */
+    const scale = Math.min(1, 1920 / Math.max(1, canvas.width), 1920 / Math.max(1, canvas.height));
+    recordCanvas.width = Math.max(2, Math.round(canvas.width * scale / 2) * 2);
+    recordCanvas.height = Math.max(2, Math.round(canvas.height * scale / 2) * 2);
+    renderFrame(true);
+    lctx.clearRect(0, 0, labelCanvas.width, labelCanvas.height);
+    drawLabels(lctx, labelCanvas.width, labelCanvas.height);
+    captureRecordingFrame();
+
+    recordMime = mime;
+    recordChunks = [];
+    recordHadError = false;
+    recordFinalizing = false;
+    recordStream = recordCanvas.captureStream(RECORD_FPS);
+    try {
+      mediaRecorder = new MediaRecorder(recordStream, { mimeType:recordMime, videoBitsPerSecond:12000000 });
+    } catch (err) {
+      mediaRecorder = new MediaRecorder(recordStream, { mimeType:recordMime });
+    }
+    const recorder = mediaRecorder;
+    recorder.ondataavailable = ev => {
+      if (ev.data && ev.data.size) recordChunks.push(ev.data);
+    };
+    recorder.onerror = () => { recordHadError = true; };
+    recorder.onstop = () => {
+      clearInterval(recordClock);
+      recordClock = 0;
+      const type = recorder.mimeType || recordMime || "video/mp4";
+      const blob = new Blob(recordChunks, { type });
+      const failed = recordHadError || blob.size === 0;
+      recordChunks = [];
+      stopRecordStream();
+      mediaRecorder = null;
+      recordFinalizing = false;
+      updateRecordUI();
+      if (failed){ toast(t("recordFailed")); return; }
+      download(blob, "pose-" + stamp() + ".mp4");
+      toast(t("recordSaved") + " · " + (blob.size / 1048576).toFixed(1) + " MB");
+    };
+    recorder.start(250);
+    recordStartedAt = performance.now();
+    updateRecordUI();
+    recordClock = setInterval(updateRecordUI, 250);
+    toast(t("recordStarted"));
+  } catch (err) {
+    console.error("MP4 recording failed:", err);
+    clearInterval(recordClock);
+    recordClock = 0;
+    stopRecordStream();
+    mediaRecorder = null;
+    recordFinalizing = false;
+    updateRecordUI();
+    toast(t("recordFailed"));
+  }
+}
+function stopRecording(){
+  if (!isRecording()) return;
+  recordFinalizing = true;
+  clearInterval(recordClock);
+  recordClock = 0;
+  updateRecordUI();
+  try { mediaRecorder.stop(); }
+  catch (err) {
+    console.error("Could not stop MP4 recording:", err);
+    recordHadError = true;
+    stopRecordStream();
+    mediaRecorder = null;
+    recordFinalizing = false;
+    updateRecordUI();
+    toast(t("recordFailed"));
+  }
+}
+$("#record").onclick = () => {
+  if (isRecording()) stopRecording();
+  else if (!recordFinalizing) startRecording();
+};
+window.addEventListener("beforeunload", ev => {
+  if (isRecording()){ ev.preventDefault(); ev.returnValue = ""; }
+});
+
+$("#shot").onclick = () => {
+  const w = 2400, h = Math.round(w * (canvas.clientHeight / Math.max(1, canvas.clientWidth)));
+  const vw = canvas.width, vh = canvas.height;
+  const keep = state.sel;
+  canvas.width = w; canvas.height = h;
+  state.sel = null;
+  renderFrame();
+  const out = document.createElement("canvas");
+  out.width = w; out.height = h;
+  const octx = out.getContext("2d");
+  octx.drawImage(canvas, 0, 0);
+  drawLabels(octx, w, h);
+  state.sel = keep;
+  canvas.width = vw; canvas.height = vh;
+  resize(); renderFrame();
+  const a = document.createElement("a");
+  a.href = out.toDataURL("image/png");
+  a.download = "pose-" + stamp() + ".png";
+  a.click();
+  toast(t("exported") + (state.showLabels ? t("exportedTag") : ""));
+};
+$("#save").onclick = () => {
+  const data = { v:1, chars: state.chars, props: state.props, cam: state.cam };
+  const s = JSON.stringify(data, (k, v) => (k && k[0] === "_") ? undefined : v);
+  download(new Blob([s], { type:"application/json" }), "pose-studio-" + stamp() + ".json");
+  toast(t("saved"));
+};
+$("#load").onclick = () => $("#file").click();
+$("#file").addEventListener("change", ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      loadAnimData(JSON.parse(r.result));
+    } catch (err){ toast(t("loadFail")); }
+  };
+  r.readAsText(f);
+  ev.target.value = "";
+});
+$("#reset").onclick = () => {
+  if (!confirm(t("confirmReset"))) return;
+  pushHistory();
+  initScene();
+  toast(t("resetDone"));
+};
+
+/* ============================ restore / init ============================ */
+function restoreData(d, keepSelection){
+  state.chars = (d.chars || []).map((c, i) => {
+    const nc = {
+      id: c.id || ("c" + (idSeq++)), kind:"char",
+      name: c.name || autoCharName(i + 1),
+      color: c.color || "#d9b58f",
+      label: c.label || "",
+      pos: c.pos || [0,0], rotY: c.rotY || 0,
+      scale: c.scale || 1, rootY: c.rootY || DEFAULT_ROOT_Y,
+      pose: {}
+    };
+    SK.forEach(b => {
+      const s = c.pose && c.pose[b.n];
+      nc.pose[b.n] = s ? { x:+s.x||0, y:+s.y||0, z:+s.z||0 } : { x:0, y:0, z:0 };
+    });
+    return nc;
+  });
+  state.props = (d.props || []).map(p => ({
+    id: p.id || ("p" + (idSeq++)), kind:"prop",
+    type: PROP_TYPES[p.type] ? p.type : "cube",
+    name: p.name || t("propTitle"),
+    pos: p.pos || [0, 0.3, 0],
+    rotY: p.rotY || 0,
+    size: p.size || [0.6,0.6,0.6],
+    color: p.color || "#8d93a3"
+  }));
+  if (d.cam) state.cam = Object.assign({}, state.cam, d.cam);
+  if ("anim" in d){
+    state.anim = d.anim || null;
+    state.time = +d.time || 0;
+    if (state.anim && !state.anim.duration) state.anim.duration = 1;
+  }
+  if (!keepSelection || !state.sel || (!findChar(state.sel.id) && !findProp(state.sel.id))){
+    state.sel = state.chars.length ? { kind:"char", id: state.chars[0].id } : null;
+  }
+  renderSceneList();
+  renderInspector();
+  syncCamUI();
+  syncAnimUI();
+}
+
+function initScene(){
+  state.chars = [];
+  state.props = [];
+  state.history = [];
+  const c = makeChar("idle");
+  state.chars.push(c);
+  state.cam = { target:[0,1.02,0], yaw:0.52, pitch:0.10, dist:4.3, focal:40 };
+  state.sel = { kind:"char", id:c.id };
+  state.joint = "upperArmL";
+  state.anim = null;
+  state.time = 0;
+  state.playing = false;
+  renderSceneList();
+  renderInspector();
+  syncCamUI();
+  syncAnimUI();
+}
+
+window.addEventListener("keydown", e => {
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"){ e.preventDefault(); undo(); return; }
+  if (e.key.toLowerCase() === "l"){ state.showLabels = !state.showLabels; syncLabelBtn(); return; }
+  if (e.code === "Space" && state.anim){ e.preventDefault(); $("#tlPlay").click(); return; }
+  if (state.anim && (e.key === "ArrowLeft" || e.key === "ArrowRight")){
+    e.preventDefault();
+    state.playing = false;
+    const step = (1 / (state.anim.fps || 24)) * (e.shiftKey ? 5 : 1);
+    state.time = clamp(state.time + (e.key === "ArrowRight" ? step : -step), 0, state.anim.duration);
+    applyAnimFrame(state.time);
+    updateTimeline();
+    return;
+  }
+  if (e.key === "Delete" && state.sel){
+    const o = state.sel.kind === "char" ? findChar(state.sel.id) : findProp(state.sel.id);
+    if (o){ pushHistory(); removeObj(o); }
+  }
+  if (e.key === "Escape") setSel(null);
+});
+
+applyI18n();
+syncLabelBtn();
+initScene();
+loop();
+
+/* small API for debugging / automation */
+window.POSE = { state, applyPose, makeChar, makeProp, setSel, renderSceneList, renderInspector,
+  syncCamUI, rotateJoint, boneWorld, snapToGround, camEye, setLang, POSES,
+  applyAnimFrame, setAnim, parseMotion, loadAnimData, buildDemoAnim, syncAnimUI,
+  startRecording, stopRecording, isRecording,
+  get lang(){ return lang; } };
+</script>
+</body>
+</html>
