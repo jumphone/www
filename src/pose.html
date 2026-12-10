@@ -115,10 +115,24 @@
   .btnrow{display:flex;gap:7px;margin-top:10px}
   .btnrow button{flex:1;font-size:12px;padding:8px 6px}
 
-  .hint{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:25;pointer-events:none;
+  .hint{position:fixed;left:50%;transform:translateX(-50%);bottom:82px;z-index:25;pointer-events:none;
     font-size:11.5px;color:#98a1b3;background:rgba(15,18,24,.8);border:1px solid var(--line);
-    padding:8px 16px;border-radius:20px;backdrop-filter:blur(10px);white-space:nowrap}
+    padding:7px 15px;border-radius:20px;backdrop-filter:blur(10px);white-space:nowrap}
   .hint b{color:#d7e0ee;font-weight:600}
+
+  .timeline{position:fixed;left:262px;right:326px;bottom:12px;height:58px;display:flex;align-items:center;gap:9px;
+    padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;z-index:26;
+    backdrop-filter:blur(16px);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+  .timeline.none{opacity:.72}
+  .timeline .grow{flex:1;min-width:70px}
+  .timeline .tl-play{width:34px;height:34px;border-radius:50%;padding:0;display:flex;align-items:center;
+    justify-content:center;font-size:13px;line-height:1;flex:none}
+  .timeline .tl-time{font-variant-numeric:tabular-nums;font-size:11.5px;color:#9aa4b6;min-width:84px;text-align:center;flex:none}
+  .timeline .tl-time b{color:#fff;font-weight:600}
+  .timeline select{background:#161a23;color:#dfe6f2;border:1px solid var(--line);border-radius:8px;
+    padding:6px 4px;font:inherit;font-size:11.5px;outline:none;cursor:pointer;flex:none}
+  .timeline button{font-size:11.5px;padding:7px 10px;flex:none}
+  #tlPlay.on{background:rgba(94,234,212,.18);border-color:rgba(94,234,212,.55);color:#c8fff6}
 
   #toast{position:fixed;left:50%;top:80px;transform:translate(-50%,-14px);z-index:60;opacity:0;
     background:#1b2230;border:1px solid rgba(94,234,212,.3);color:#d8fff9;padding:9px 18px;border-radius:11px;
@@ -182,6 +196,23 @@
 </div>
 
 <div class="hint" id="hint" data-i18n-html="hint">拖动空白处旋转 · 滚轮缩放 · 右键平移 · <b>点关节</b>后拖动摆姿 · 双击关节复位</div>
+
+<div class="timeline" id="timeline">
+  <button id="tlPlay" class="tl-play" title="播放 / 暂停 (Space)">▶</button>
+  <div class="tl-time"><b id="tlCur">0.00</b><span id="tlDur"> / 0.00s</span></div>
+  <input type="range" id="tlSeek" class="grow" min="0" max="1" step="0.001" value="0">
+  <select id="tlSpeed" title="播放速度 / Speed">
+    <option value="0.25">0.25×</option>
+    <option value="0.5">0.5×</option>
+    <option value="1" selected>1×</option>
+    <option value="1.5">1.5×</option>
+    <option value="2">2×</option>
+  </select>
+  <button id="tlLoop" class="on" title="循环 / Loop">↻</button>
+  <button id="tlImport" class="primary" data-i18n="tlImport">导入动画</button>
+  <button id="tlDemo" data-i18n="tlDemo" title="用当前角色生成一段示例动作">示例动作</button>
+  <input type="file" id="animFile" accept=".json,application/json" hidden>
+</div>
 <div id="toast"></div>
 <div id="err"></div>
 
@@ -227,6 +258,8 @@ const I18N = {
     snapped: "已贴合地面", mirrored: "已镜像", jointReset: "已复位：", poseLabel: "姿势 · ",
     saved: "工程已保存", loaded: "工程已载入", loadFail: "文件解析失败", resetDone: "已重置",
     exported: "已导出 PNG", exportedTag: "（含标签）", needChar: "先添加一个角色",
+    animLoaded: "动画已载入", animNone: "没有动作数据", animDemo: "已生成示例动作",
+    tlImport: "导入动画", tlDemo: "示例动作",
     char: "角色", sceneEmpty: "场景是空的", copySuffix: " 副本", delTip: "删除",
     errWebgl: "当前浏览器不支持 WebGL2，请用 Chrome / Edge 打开。"
   },
@@ -253,6 +286,8 @@ const I18N = {
     snapped: "Snapped to ground", mirrored: "Mirrored", jointReset: "Reset: ", poseLabel: "Pose · ",
     saved: "Project saved", loaded: "Project loaded", loadFail: "Could not read this file", resetDone: "Scene reset",
     exported: "PNG exported", exportedTag: " (with tags)", needChar: "Add a character first",
+    animLoaded: "Motion loaded", animNone: "No motion data", animDemo: "Demo motion ready",
+    tlImport: "Import", tlDemo: "Demo",
     char: "Character", sceneEmpty: "Scene is empty", copySuffix: " copy", delTip: "Delete",
     errWebgl: "This browser does not support WebGL2. Please open it in Chrome / Edge."
   }
@@ -881,6 +916,7 @@ const state = {
   sel: null,
   joint: "upperArmL",
   showLabels: true,
+  anim: null, playing: false, time: 0, speed: 1,
   cam: { target:[0,1.02,0], yaw:0.52, pitch:0.10, dist:4.3, focal:40 },
   history: []
 };
@@ -1277,8 +1313,22 @@ function drawLabels(ctx, w, h){
   ctx.restore();
 }
 
+let lastLoopT = performance.now();
 function loop(){
   requestAnimationFrame(loop);
+  const now = performance.now();
+  const dt = Math.min(0.12, (now - lastLoopT) / 1000);
+  lastLoopT = now;
+  if (state.anim && state.playing){
+    state.time += dt * (state.speed || 1);
+    const dur = state.anim.duration;
+    if (state.time >= dur){
+      if (state.anim.loop && dur > 0) state.time = state.time % dur;
+      else { state.time = dur; state.playing = false; }
+    }
+    applyAnimFrame(state.time);
+    updateTimeline();
+  }
   resize();
   renderFrame();
   lctx.clearRect(0, 0, labelCanvas.width, labelCanvas.height);
@@ -1300,7 +1350,8 @@ function toast(msg){
 
 /* ============================ history ============================ */
 function snapshot(){
-  return JSON.stringify({ chars: state.chars, props: state.props, cam: state.cam },
+  return JSON.stringify({ chars: state.chars, props: state.props, cam: state.cam,
+    anim: state.anim, time: state.time },
     (k, v) => (k && k[0] === "_") ? undefined : v);
 }
 function pushHistory(){
@@ -1599,6 +1650,7 @@ canvas.addEventListener("pointerdown", e => {
     const hit = pickAt(e.clientX, e.clientY);
     if (hit && hit.type === "joint"){
       pushHistory();
+      if (state.anim && state.playing){ state.playing = false; updateTimeline(); }
       state.joint = hit.bone;
       setSel({ kind:"char", id:hit.id });
       dragState = { mode:"joint", id:hit.id, bone:hit.bone, x:e.clientX, y:e.clientY, moved:0 };
@@ -1666,6 +1718,222 @@ canvas.addEventListener("wheel", e => {
   state.cam.dist = clamp(state.cam.dist * Math.exp(e.deltaY * 0.0011), 0.7, 26);
   syncCamUI();
 }, { passive:false });
+
+/* ============================ 连续动作 / motion ============================ */
+function poseZero(){ const p = {}; SK.forEach(b => p[b.n] = { x:0, y:0, z:0 }); return p; }
+function normPose(src){
+  const p = poseZero();
+  if (!src) return p;
+  for (const n in p){
+    const v = src[n];
+    if (!v) continue;
+    if (Array.isArray(v)) p[n] = { x:+v[0]||0, y:+v[1]||0, z:+v[2]||0 };
+    else p[n] = { x:+v.x||0, y:+v.y||0, z:+v.z||0 };
+  }
+  return p;
+}
+function normFrames(item, fps){
+  let arr = null;
+  if (Array.isArray(item)) arr = item;
+  else if (item && Array.isArray(item.keys)) arr = item.keys;
+  else if (item && Array.isArray(item.frames)) arr = item.frames;
+  if (!arr || !arr.length) return [];
+  const out = [];
+  arr.forEach((f, i) => {
+    if (!f || typeof f !== "object") return;
+    const rawT = (f.t !== undefined) ? f.t : (f.time !== undefined ? f.time : (f.frame !== undefined ? f.frame / fps : i / fps));
+    out.push({
+      t: Math.max(0, +rawT || 0),
+      pose: normPose(f.pose || f.bones || f),
+      rootY: (f.rootY !== undefined) ? +f.rootY : null,
+      pos: Array.isArray(f.pos) ? [+f.pos[0]||0, +f.pos[1]||0] : null,
+      rotY: (f.rotY !== undefined) ? +f.rotY : null
+    });
+  });
+  out.sort((a, b) => a.t - b.t);
+  let y = null, pos = null, rot = null;
+  for (const fr of out){
+    if (fr.rootY === null) fr.rootY = (y === null) ? DEFAULT_ROOT_Y : y; else y = fr.rootY;
+    if (fr.pos === null) fr.pos = pos ? pos.slice() : [0,0]; else pos = fr.pos;
+    if (fr.rotY === null) fr.rotY = (rot === null) ? 0 : rot; else rot = fr.rotY;
+  }
+  return out;
+}
+function parseMotion(data){
+  const fps = +data.fps || 24;
+  const raw = data.motion || data.motions || data.tracks || data.animation || data.keyframes || null;
+  if (!raw) return null;
+  const entries = [];
+  if (Array.isArray(raw)) entries.push(["__first__", raw]);
+  else if (typeof raw === "object") for (const k in raw) entries.push([k, raw[k]]);
+  const tracks = {};
+  let dur = 0;
+  for (const [key, item] of entries){
+    const frames = normFrames(item, fps);
+    if (!frames.length) continue;
+    tracks[key] = frames;
+    dur = Math.max(dur, frames[frames.length - 1].t);
+  }
+  if (!Object.keys(tracks).length) return null;
+  return {
+    fps,
+    loop: data.loop !== false,
+    duration: Math.max(+data.duration || 0, dur) || 1,
+    tracks
+  };
+}
+function mapTracks(anim){
+  if (!anim) return anim;
+  const out = {};
+  for (const key in anim.tracks){
+    let target = null;
+    if (findChar(key)) target = key;
+    else if (/^\d+$/.test(key)){ const c = state.chars[+key]; if (c) target = c.id; }
+    else if (key === "__first__" || key === "default"){ if (state.chars[0]) target = state.chars[0].id; }
+    else { const c = state.chars.find(c => c.name === key); if (c) target = c.id; }
+    if (target) out[target] = anim.tracks[key];
+  }
+  anim.tracks = out;
+  return anim;
+}
+const angleLerp = (a, b, u) => a + (((b - a + 540) % 360) - 180) * u;
+function lerpFrame(a, b, u){
+  const pose = {};
+  SK.forEach(bone => {
+    const A = a.pose[bone.n] || ZERO3, B = b.pose[bone.n] || ZERO3;
+    pose[bone.n] = { x: angleLerp(A.x,B.x,u), y: angleLerp(A.y,B.y,u), z: angleLerp(A.z,B.z,u) };
+  });
+  return {
+    pose,
+    rootY: a.rootY + (b.rootY - a.rootY) * u,
+    pos: [a.pos[0] + (b.pos[0]-a.pos[0]) * u, a.pos[1] + (b.pos[1]-a.pos[1]) * u],
+    rotY: angleLerp(a.rotY, b.rotY, u)
+  };
+}
+function sampleTrack(frames, t){
+  if (t <= frames[0].t) return frames[0];
+  const last = frames[frames.length - 1];
+  if (t >= last.t) return last;
+  let i = 0;
+  while (i < frames.length - 1 && frames[i+1].t <= t) i++;
+  const a = frames[i], b = frames[i+1];
+  const span = b.t - a.t;
+  return lerpFrame(a, b, span <= 1e-6 ? 0 : (t - a.t) / span);
+}
+function applyAnimFrame(t){
+  if (!state.anim) return;
+  for (const c of state.chars){
+    const frames = state.anim.tracks[c.id];
+    if (!frames || !frames.length) continue;
+    const fr = sampleTrack(frames, t);
+    const p = {};
+    for (const n in fr.pose) p[n] = { x: fr.pose[n].x, y: fr.pose[n].y, z: fr.pose[n].z };
+    c.pose = p;
+    c.rootY = fr.rootY;
+    c.pos = fr.pos.slice();
+    c.rotY = fr.rotY;
+  }
+  syncJointUI();
+}
+function updateTimeline(){
+  const d = state.anim ? state.anim.duration : 0;
+  $("#tlCur").textContent = state.time.toFixed(2);
+  $("#tlDur").textContent = " / " + d.toFixed(2) + "s";
+  const seek = $("#tlSeek");
+  if (document.activeElement !== seek) seek.value = state.time;
+  $("#tlPlay").textContent = state.playing ? "❚❚" : "▶";
+  $("#tlPlay").classList.toggle("on", state.playing);
+}
+function syncAnimUI(){
+  const a = state.anim;
+  $("#timeline").classList.toggle("none", !a);
+  $("#tlSeek").disabled = !a;
+  $("#tlPlay").disabled = !a;
+  $("#tlSeek").max = a ? a.duration : 1;
+  $("#tlLoop").classList.toggle("on", !a || a.loop);
+  updateTimeline();
+}
+function setAnim(anim){
+  state.anim = anim || null;
+  state.time = 0;
+  state.playing = !!anim;
+  syncAnimUI();
+  if (anim) applyAnimFrame(0);
+}
+function loadAnimData(data){
+  pushHistory();
+  if (Array.isArray(data.chars) || Array.isArray(data.props)){
+    restoreData({ chars: data.chars, props: data.props, cam: data.cam }, false);
+  }
+  const anim = parseMotion(data);
+  if (anim){
+    mapTracks(anim);
+    setAnim(anim);
+    toast(t("animLoaded") + " · " + Object.keys(anim.tracks).length + " · " + anim.duration.toFixed(1) + "s");
+  } else {
+    setAnim(null);
+    if (!Array.isArray(data.chars)) toast(t("animNone"));
+  }
+}
+function buildDemoAnim(){
+  const c = selChar() || state.chars[0];
+  if (!c) return null;
+  const tA = { pose:{}, rootY: DEFAULT_ROOT_Y, pos:[0,0], rotY:0, scale:1 };
+  applyPoseTo(tA, "walk");
+  const tB = { pose: JSON.parse(JSON.stringify(tA.pose)), rootY: tA.rootY, pos:[0,0], rotY:0, scale:1 };
+  mirrorPose(tB);
+  snapToGround(tB);
+  const mk = (t, src) => ({
+    t,
+    pose: JSON.parse(JSON.stringify(src.pose)),
+    rootY: src.rootY,
+    pos: [0, 0],
+    rotY: 0
+  });
+  return {
+    fps: 24, loop: true, duration: 1,
+    tracks: { [c.id]: [mk(0, tA), mk(0.5, tB), mk(1, tA)] }
+  };
+}
+
+$("#tlPlay").onclick = () => {
+  if (!state.anim) return;
+  state.playing = !state.playing;
+  if (state.playing && state.time >= state.anim.duration - 0.001) state.time = 0;
+  updateTimeline();
+};
+$("#tlSeek").addEventListener("input", ev => {
+  if (!state.anim) return;
+  state.playing = false;
+  state.time = clamp(+ev.target.value, 0, state.anim.duration);
+  applyAnimFrame(state.time);
+  updateTimeline();
+});
+$("#tlSpeed").addEventListener("change", ev => { state.speed = +ev.target.value || 1; });
+$("#tlLoop").onclick = () => {
+  if (!state.anim) return;
+  state.anim.loop = !state.anim.loop;
+  $("#tlLoop").classList.toggle("on", state.anim.loop);
+};
+$("#tlImport").onclick = () => $("#animFile").click();
+$("#animFile").addEventListener("change", ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try { loadAnimData(JSON.parse(r.result)); }
+    catch (err){ toast(t("loadFail")); }
+  };
+  r.readAsText(f);
+  ev.target.value = "";
+});
+$("#tlDemo").onclick = () => {
+  const anim = buildDemoAnim();
+  if (!anim){ toast(t("needChar")); return; }
+  pushHistory();
+  setAnim(anim);
+  toast(t("animDemo"));
+};
 
 /* ============================ menus & actions ============================ */
 document.querySelectorAll(".menu > button").forEach(btn => {
@@ -1821,9 +2089,7 @@ $("#file").addEventListener("change", ev => {
   const r = new FileReader();
   r.onload = () => {
     try {
-      pushHistory();
-      restoreData(JSON.parse(r.result), true);
-      toast(t("loaded"));
+      loadAnimData(JSON.parse(r.result));
     } catch (err){ toast(t("loadFail")); }
   };
   r.readAsText(f);
@@ -1864,12 +2130,18 @@ function restoreData(d, keepSelection){
     color: p.color || "#8d93a3"
   }));
   if (d.cam) state.cam = Object.assign({}, state.cam, d.cam);
+  if ("anim" in d){
+    state.anim = d.anim || null;
+    state.time = +d.time || 0;
+    if (state.anim && !state.anim.duration) state.anim.duration = 1;
+  }
   if (!keepSelection || !state.sel || (!findChar(state.sel.id) && !findProp(state.sel.id))){
     state.sel = state.chars.length ? { kind:"char", id: state.chars[0].id } : null;
   }
   renderSceneList();
   renderInspector();
   syncCamUI();
+  syncAnimUI();
 }
 
 function initScene(){
@@ -1881,9 +2153,13 @@ function initScene(){
   state.cam = { target:[0,1.02,0], yaw:0.52, pitch:0.10, dist:4.3, focal:40 };
   state.sel = { kind:"char", id:c.id };
   state.joint = "upperArmL";
+  state.anim = null;
+  state.time = 0;
+  state.playing = false;
   renderSceneList();
   renderInspector();
   syncCamUI();
+  syncAnimUI();
 }
 
 window.addEventListener("keydown", e => {
@@ -1891,6 +2167,16 @@ window.addEventListener("keydown", e => {
   if (tag === "INPUT" || tag === "TEXTAREA") return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"){ e.preventDefault(); undo(); return; }
   if (e.key.toLowerCase() === "l"){ state.showLabels = !state.showLabels; syncLabelBtn(); return; }
+  if (e.code === "Space" && state.anim){ e.preventDefault(); $("#tlPlay").click(); return; }
+  if (state.anim && (e.key === "ArrowLeft" || e.key === "ArrowRight")){
+    e.preventDefault();
+    state.playing = false;
+    const step = (1 / (state.anim.fps || 24)) * (e.shiftKey ? 5 : 1);
+    state.time = clamp(state.time + (e.key === "ArrowRight" ? step : -step), 0, state.anim.duration);
+    applyAnimFrame(state.time);
+    updateTimeline();
+    return;
+  }
   if (e.key === "Delete" && state.sel){
     const o = state.sel.kind === "char" ? findChar(state.sel.id) : findProp(state.sel.id);
     if (o){ pushHistory(); removeObj(o); }
@@ -1905,7 +2191,9 @@ loop();
 
 /* small API for debugging / automation */
 window.POSE = { state, applyPose, makeChar, makeProp, setSel, renderSceneList, renderInspector,
-  syncCamUI, rotateJoint, boneWorld, snapToGround, camEye, setLang, get lang(){ return lang; }, POSES };
+  syncCamUI, rotateJoint, boneWorld, snapToGround, camEye, setLang, POSES,
+  applyAnimFrame, setAnim, parseMotion, loadAnimData, buildDemoAnim, syncAnimUI,
+  get lang(){ return lang; } };
 </script>
 </body>
 </html>
